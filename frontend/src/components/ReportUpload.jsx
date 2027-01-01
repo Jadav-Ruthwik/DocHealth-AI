@@ -152,7 +152,7 @@ export default function ReportUpload({ onReportUploaded }) {
           </p>
 
           <p className="mt-2 text-xs text-slate-500">
-            PDF format · Maximum size 10 MB
+            PDF · Maximum size 10 MB · Synthetic test reports only
           </p>
 
           <input
