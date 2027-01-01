@@ -11,6 +11,7 @@ import os
 import secrets
 import time
 from collections import defaultdict, deque
+from binascii import Error as Base64Error
 from threading import Lock
 
 from fastapi import Depends, HTTPException, Request
@@ -71,7 +72,7 @@ def decode_token(token: str):
         if int(data["exp"]) < int(time.time()) or not isinstance(data["sub"], int):
             return None
         return data["sub"]
-    except (ValueError, KeyError, TypeError, UnicodeDecodeError):
+    except (ValueError, KeyError, TypeError, UnicodeDecodeError, Base64Error):
         return None
 
 
