@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Activity, ArrowLeft, BarChart3, Bell, CheckCircle2, ChevronRight,
+  Activity, ArrowLeft, BarChart3, ChevronRight,
   Clock3, Download, FileHeart, FileText, HeartPulse, LayoutDashboard,
   Loader2, LogIn, LogOut, Menu, MessageSquareText, RefreshCw, Search,
-  Send, Settings, ShieldAlert, ShieldCheck, Sparkles, Trash2, Upload,
+  Send, Settings, ShieldAlert, ShieldCheck, Sparkles, Trash2,
   UserRound, X,
 } from "lucide-react";
 import {
@@ -257,7 +257,9 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (user) reportLoad();
+    if (!user) return undefined;
+    const timer = window.setTimeout(() => { void reportLoad(); }, 0);
+    return () => window.clearTimeout(timer);
   }, [user, reportLoad]);
 
   const go = (next) => {
