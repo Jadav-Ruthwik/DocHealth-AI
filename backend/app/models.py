@@ -1,28 +1,34 @@
+from datetime import datetime, timezone
 
-from datetime import datetime
-
-from sqlalchemy import Column, DateTime, Integer, String, Text, JSON
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text, JSON
+from sqlalchemy.orm import relationship
 
 from app.database import Base
 
 
-class MedicalReport(Base):
-    __tablename__ = "medical_reports"
+# The old medical_reports table, if present from a demo deployment, is NOT
+# exposed through the API. Only owner-scoped secure_medical_reports are served.
+class AppUser(Base):
+    __tablename__ = "app_users"
 
     id = Column(Integer, primary_key=True, index=True)
+    email = Column(String(254), unique=True, index=True, nullable=False)
+    password_hash = Column(String(300), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    reports = relationship("MedicalReport", back_populates="owner", cascade="all, delete-orphan")
 
+
+class MedicalReport(Base):
+    __tablename__ = "secure_medical_reports"
+
+    id = Column(Integer, primary_key=True, index=True)
+    owner_id = Column(Integer, ForeignKey("app_users.id"), nullable=False, index=True)
     filename = Column(String(255), nullable=False)
-
     total_pages = Column(Integer, nullable=False)
-
     total_tests_extracted = Column(Integer, default=0)
-
     extracted_text = Column(Text, nullable=True)
-
     medical_results = Column(JSON, nullable=False)
+    ocr_used = Column(Integer, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
-    created_at = Column(
-        DateTime,
-        default=datetime.utcnow,
-        nullable=False
-    )
+    owner = relationship("AppUser", back_populates="reports")
