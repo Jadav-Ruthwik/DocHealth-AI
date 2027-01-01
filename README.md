@@ -5,7 +5,7 @@
 **Website:** https://dochealthai.vercel.app/  
 **Source:** https://github.com/Jadav-Ruthwik/DocHealth-AI
 
-> **Important: demonstration only. Do not upload real medical records.** The current backend does not authenticate users or enforce report-level ownership. Reports can be viewed and deleted through unauthenticated API endpoints. This is not a clinical diagnostic tool.
+> **Important: demonstration only. Do not upload real medical records.** Accounts and server-side ownership checks are implemented, but this system has not been audited for sensitive patient data, medical compliance, or operational security. Not a diagnostic tool.
 
 ## Implemented features
 
@@ -19,9 +19,9 @@
 ## Known limitations
 
 - Regex-based extraction is format-specific. OCR or parser errors can skip tests or produce incorrect values. Verify every extraction against the original report.
-- No sign-in, patient-specific access control, privacy policy, retention controls, or encryption-at-rest guarantee is implemented.
-- Assistant, analytics, history, settings, and notifications are placeholders.
-- The application saves extracted text and results, but not the original PDF file.
+- Email/password sign-in and per-user report ownership are implemented in this branch; however, formal security review, email verification, account recovery, privacy policy, retention controls, and encryption-at-rest guarantees are not implemented.
+- The rule-based assistant, per-account analytics, report timeline, and basic settings are functional. No generative clinical assistant, account recovery, or notification service is implemented.
+- The application saves extracted text and results, but not the original PDF file. Existing pre-upgrade demo records are intentionally not migrated into account-owned storage.
 - Configure a durable PostgreSQL `DATABASE_URL` for hosted environments. The default SQLite database can disappear on ephemeral filesystems.
 - Long OCR jobs may hit request timeout or server resource limits.
 
@@ -50,18 +50,29 @@ npm run dev
 
 The hosted frontend uses `VITE_API_URL` pointing to the deployed FastAPI backend. Vite environment variables are publicly embedded in browser assets; never store secrets in them.
 
+## Account setup
+
+The new authenticated backend requires `DOCHEALTH_SECRET_KEY` as a long, random secret in the production service environment. This signs 12-hour bearer tokens. The frontend retains a token in per-tab session storage. Configure persistent `DATABASE_URL` (PostgreSQL) and `FRONTEND_ORIGINS` for the deployed frontend. **Never put secrets in `VITE_*` variables.**
+
+> Migration note: the authenticated version uses new `app_users` and `secure_medical_reports` tables. Legacy unauthenticated demo reports are not publicly exposed or automatically assigned to accounts. Back them up and manage their retention before a production rollout.
+
 ## API routes
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/health` | Backend health |
+| POST | `/api/auth/register` | Create user and return access token |
+| POST | `/api/auth/login` | Sign in |
+| GET | `/api/auth/me` | Validate session |
+| GET | `/api/stats` | Account-scoped summary |
 | POST | `/api/reports/upload` | Analyze and save PDF |
 | GET | `/api/reports` | List saved reports |
 | GET | `/api/reports/{id}` | Retrieve extracted results |
 | DELETE | `/api/reports/{id}` | Delete saved results |
 | GET | `/api/reports/{id}/download` | Download analysis PDF |
+| POST | `/api/reports/{id}/ask` | Rule-based Q&A on extracted values |
 
-**All report endpoints currently lack authentication. They are not safe for personal health information.**
+**Report endpoints require a valid bearer token and enforce server-side ownership. This is still not ready for real patient information.**
 
 ## Automated tests
 
