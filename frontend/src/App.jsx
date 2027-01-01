@@ -147,15 +147,15 @@ function App() {
     },
     {
       title: "Health Records",
-      value: "08",
-      description: "Demo statistic",
+      value: "—",
+      description: "Not available yet",
       icon: HeartPulse,
       color: "purple",
     },
     {
       title: "AI Analyses",
-      value: "24",
-      description: "Demo statistic",
+      value: "—",
+      description: "Not available yet",
       icon: Activity,
       color: "green",
     },
@@ -270,6 +270,10 @@ function App() {
 
         {/* Main Container */}
         <div className="mx-auto max-w-[1600px] space-y-8 p-5 md:p-8">
+          <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <strong>Demo only.</strong> There is no sign-in or private per-user storage yet.
+            Do not upload real patient reports or personal medical data.
+          </div>
           {/* ================= DASHBOARD HEADING ================= */}
 
           {!isReportView && (
