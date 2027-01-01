@@ -1,402 +1,217 @@
-
-from fastapi import (
-    FastAPI,
-    UploadFile,
-    File,
-    HTTPException,
-    Depends,
-)
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
-
-from sqlalchemy.orm import Session
+"""Authenticated DocHealth AI lab-report analysis demo. Not for clinical use."""
+import os
+import time
 
 import pymupdf
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
-from app.database import engine, get_db, Base
-from app.models import MedicalReport
-
+from app.assistant import answer_report_question
+from app.auth import current_user, hash_password, issue_token, limit_auth_attempts, verify_password
+from app.database import Base, engine, get_db
+from app.models import AppUser, MedicalReport
+from app.schemas import Credentials, ReportQuestion
 from app.services.medical_extractor import extract_medical_results
 from app.services.medical_validator import validate_medical_document
-from app.services.pdf_generator import generate_medical_report_pdf
 from app.services.ocr_service import extract_text_with_ocr
-
-
-# ============================================================
-# DATABASE INITIALIZATION
-# ============================================================
+from app.services.pdf_generator import generate_medical_report_pdf
 
 Base.metadata.create_all(bind=engine)
+app = FastAPI(title="DocHealth AI", version="2.0.0", description="Authenticated medical PDF extraction demo. Not medical advice.")
+origins = [origin.strip() for origin in os.getenv(
+    "FRONTEND_ORIGINS", "http://localhost:5173,https://dochealthai.vercel.app"
+).split(",") if origin.strip()]
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False,
+                   allow_methods=["GET", "POST", "DELETE"],
+                   allow_headers=["Authorization", "Content-Type"])
 
-
-# ============================================================
-# FASTAPI APPLICATION
-# ============================================================
-
-app = FastAPI(
-    title="DocHealth AI",
-    description="AI-Powered Healthcare Report Analysis",
-    version="1.2.0",
-)
-
-
-# ============================================================
-# CORS CONFIGURATION
-# ============================================================
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "https://dochealthai.vercel.app",
-    ],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-
-# ============================================================
-# HOME AND HEALTH CHECK
-# ============================================================
 
 @app.get("/")
 def home():
-    return {
-        "project": "DocHealth AI",
-        "message": "Backend running successfully",
-        "version": "1.2.0",
-    }
+    return {"project": "DocHealth AI", "version": "2.0.0", "message": "Demo API running. Authentication required."}
 
 
 @app.get("/api/health")
 def health():
-    return {
-        "status": "healthy",
-        "project": "DocHealth AI",
-    }
+    return {"status": "healthy", "version": "2.0.0"}
 
 
-# ============================================================
-# UPLOAD AND PROCESS MEDICAL REPORT
-# ============================================================
+@app.post("/api/auth/register", status_code=201)
+def register(payload: Credentials, request: Request, db: Session = Depends(get_db)):
+    limit_auth_attempts(request)
+    if db.query(AppUser).filter(AppUser.email == payload.email).first():
+        raise HTTPException(409, "An account with this email already exists.")
+    user = AppUser(email=payload.email, password_hash=hash_password(payload.password))
+    try:
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "An account with this email already exists.")
+    return {"access_token": issue_token(user.id), "token_type": "bearer",
+            "user": {"id": user.id, "email": user.email}}
+
+
+@app.post("/api/auth/login")
+def login(payload: Credentials, request: Request, db: Session = Depends(get_db)):
+    limit_auth_attempts(request)
+    user = db.query(AppUser).filter(AppUser.email == payload.email).first()
+    if not user or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(401, "Incorrect email or password.")
+    return {"access_token": issue_token(user.id), "token_type": "bearer",
+            "user": {"id": user.id, "email": user.email}}
+
+
+@app.get("/api/auth/me")
+def me(user: AppUser = Depends(current_user)):
+    return {"id": user.id, "email": user.email}
+
+
+def owned(db: Session, user: AppUser, report_id: int) -> MedicalReport:
+    result = db.query(MedicalReport).filter(
+        MedicalReport.id == report_id, MedicalReport.owner_id == user.id
+    ).first()
+    if result is None:
+        raise HTTPException(404, "Report not found.")
+    return result
+
+
+def serialize(report: MedicalReport, include_text=False):
+    data = {"id": report.id, "filename": report.filename,
+            "total_pages": report.total_pages,
+            "total_tests_extracted": report.total_tests_extracted,
+            "medical_results": report.medical_results,
+            "ocr_used": bool(report.ocr_used),
+            "created_at": report.created_at.isoformat()}
+    if include_text:
+        data["extracted_text"] = report.extracted_text
+    return data
+
 
 @app.post("/api/reports/upload")
 async def upload_report(
     file: UploadFile = File(...),
+    user: AppUser = Depends(current_user),
     db: Session = Depends(get_db),
 ):
-
-    # 1. Validate file extension
-    if (
-        not file.filename
-        or not file.filename.lower().endswith(".pdf")
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="Please upload a PDF file.",
-        )
-
-    # 2. Read uploaded file
-    content = await file.read()
-
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
+        raise HTTPException(400, "Please upload a PDF file.")
+    content = await file.read(10 * 1024 * 1024 + 1)
+    await file.close()
     if not content:
-        raise HTTPException(
-            status_code=400,
-            detail="Uploaded file is empty.",
-        )
+        raise HTTPException(400, "Uploaded file is empty.")
+    if len(content) > 10 * 1024 * 1024:
+        raise HTTPException(413, "File exceeds 10 MB.")
+    if not content.startswith(b"%PDF-"):
+        raise HTTPException(400, "Not a valid PDF file.")
 
-    # 3. Validate file size
-    MAX_FILE_SIZE = 10 * 1024 * 1024
-
-    if len(content) > MAX_FILE_SIZE:
-        raise HTTPException(
-            status_code=413,
-            detail="File size must not exceed 10 MB.",
-        )
-
-    # 4. Validate PDF structure and count pages
     try:
-        with pymupdf.open(
-            stream=content,
-            filetype="pdf",
-        ) as document:
-
-            if document.is_encrypted:
-                raise HTTPException(
-                    status_code=400,
-                    detail=(
-                        "Password-protected PDFs "
-                        "are not supported."
-                    ),
-                )
-
-            total_pages = len(document)
-
-            if total_pages == 0:
-                raise HTTPException(
-                    status_code=400,
-                    detail="The PDF contains no pages.",
-                )
-
+        with pymupdf.open(stream=content, filetype="pdf") as doc:
+            if doc.needs_pass:
+                raise HTTPException(400, "Password-protected PDFs are not supported.")
+            count = len(doc)
+            if not 1 <= count <= 20:
+                raise HTTPException(413, "PDF must contain 1–20 pages.")
     except HTTPException:
         raise
+    except Exception:
+        raise HTTPException(400, "Unable to read this PDF.")
 
-    except Exception as error:
-        print("PDF validation error:", repr(error))
-
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "Unable to read this PDF. "
-                "Please check the file."
-            ),
-        )
-
-    # 5. Extract text with automatic OCR fallback
+    started = time.monotonic()
     try:
-        extracted_text, ocr_used = extract_text_with_ocr(
-            content
-        )
-        # Never log potentially sensitive contents of medical documents.
+        # Worker thread keeps synchronous OCR off the async event loop.
+        extracted, ocr_used = await run_in_threadpool(extract_text_with_ocr, content)
+    except Exception:
+        raise HTTPException(422, "Unable to extract text from this PDF.")
 
-    except Exception as error:
-        print("Text extraction error:", repr(error))
-
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                "Unable to extract text from this PDF. "
-                "Please check the document."
-            ),
-        )
-
-    # 6. Extract medical test results
-    try:
-        medical_results = extract_medical_results(
-            extracted_text
-        )
-
-    except Exception as error:
-        print("Medical extraction error:", repr(error))
-
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                "Unable to extract supported medical "
-                "test results."
-            ),
-        )
-
-    # 7. Validate medical document
-    validation = validate_medical_document(
-        extracted_text,
-        medical_results,
-    )
-
+    tests = extract_medical_results(extracted)
+    validation = validate_medical_document(extracted, tests)
     if not validation["valid"]:
-        raise HTTPException(
-            status_code=422,
-            detail=validation["message"],
-        )
+        raise HTTPException(422, validation["message"])
 
-    # 8. Save validated report to SQLite
+    report = MedicalReport(
+        owner_id=user.id,
+        filename=os.path.basename(file.filename.replace("\\", "/"))[:255],
+        total_pages=count,
+        total_tests_extracted=len(tests),
+        medical_results=tests,
+        extracted_text=extracted,
+        ocr_used=int(ocr_used),
+    )
     try:
-        report = MedicalReport(
-            filename=file.filename,
-            total_pages=total_pages,
-            total_tests_extracted=len(medical_results),
-            extracted_text=extracted_text,
-            medical_results=medical_results,
-        )
-
         db.add(report)
         db.commit()
         db.refresh(report)
-
-    except Exception as error:
+    except Exception:
         db.rollback()
+        raise HTTPException(500, "Unable to save this report.")
 
-        print("Database save error:", repr(error))
+    print(f"Report {report.id}: {len(tests)} supported tests, OCR={bool(ocr_used)}, {time.monotonic() - started:.1f}s")
+    return {**serialize(report), "validation": validation,
+            "message": "Report processed and saved successfully."}
 
-        raise HTTPException(
-            status_code=500,
-            detail=(
-                "Report was processed but "
-                "could not be saved."
-            ),
-        )
-
-    # 9. Return successful response
-    return {
-        "id": report.id,
-        "filename": report.filename,
-        "total_pages": report.total_pages,
-        "total_tests_extracted": (
-            report.total_tests_extracted
-        ),
-        "medical_results": report.medical_results,
-        "created_at": report.created_at.isoformat(),
-        "ocr_used": ocr_used,
-        "validation": {
-            "valid": True,
-            "message": validation["message"],
-        },
-        "message": (
-            "Medical report processed and saved successfully."
-        ),
-    }
-
-
-# ============================================================
-# GET ALL SAVED REPORTS
-# ============================================================
 
 @app.get("/api/reports")
-def get_reports(
-    db: Session = Depends(get_db),
-):
+def get_reports(user: AppUser = Depends(current_user), db: Session = Depends(get_db)):
+    reports = db.query(MedicalReport).filter(MedicalReport.owner_id == user.id).order_by(
+        MedicalReport.created_at.desc()
+    ).all()
+    return [{key: value for key, value in serialize(r).items() if key != "medical_results"} for r in reports]
 
-    reports = (
-        db.query(MedicalReport)
-        .order_by(MedicalReport.created_at.desc())
-        .all()
-    )
-
-    return [
-        {
-            "id": report.id,
-            "filename": report.filename,
-            "total_pages": report.total_pages,
-            "total_tests_extracted": (
-                report.total_tests_extracted
-            ),
-            "created_at": report.created_at.isoformat(),
-        }
-        for report in reports
-    ]
-
-
-# ============================================================
-# GET SINGLE REPORT
-# ============================================================
 
 @app.get("/api/reports/{report_id}")
-def get_report(
-    report_id: int,
-    db: Session = Depends(get_db),
-):
+def get_report(report_id: int, user: AppUser = Depends(current_user),
+               db: Session = Depends(get_db)):
+    return serialize(owned(db, user, report_id), include_text=True)
 
-    report = (
-        db.query(MedicalReport)
-        .filter(MedicalReport.id == report_id)
-        .first()
-    )
-
-    if report is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Medical report not found.",
-        )
-
-    return {
-        "id": report.id,
-        "filename": report.filename,
-        "total_pages": report.total_pages,
-        "total_tests_extracted": (
-            report.total_tests_extracted
-        ),
-        "extracted_text": report.extracted_text,
-        "medical_results": report.medical_results,
-        "created_at": report.created_at.isoformat(),
-    }
-
-
-# ============================================================
-# DELETE MEDICAL REPORT
-# ============================================================
 
 @app.delete("/api/reports/{report_id}")
-def delete_report(
-    report_id: int,
-    db: Session = Depends(get_db),
-):
-
-    report = (
-        db.query(MedicalReport)
-        .filter(MedicalReport.id == report_id)
-        .first()
-    )
-
-    if report is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Medical report not found.",
-        )
-
+def delete_report(report_id: int, user: AppUser = Depends(current_user),
+                  db: Session = Depends(get_db)):
+    report = owned(db, user, report_id)
     try:
         db.delete(report)
         db.commit()
-
-    except Exception as error:
+    except Exception:
         db.rollback()
+        raise HTTPException(500, "Unable to delete this report.")
+    return {"success": True, "report_id": report_id}
 
-        print("Delete report error:", repr(error))
-
-        raise HTTPException(
-            status_code=500,
-            detail="Unable to delete medical report.",
-        )
-
-    return {
-        "success": True,
-        "message": "Medical report deleted successfully.",
-        "report_id": report_id,
-    }
-
-
-# ============================================================
-# DOWNLOAD MEDICAL REPORT AS PDF
-# ============================================================
 
 @app.get("/api/reports/{report_id}/download")
-def download_report_pdf(
-    report_id: int,
-    db: Session = Depends(get_db),
-):
-
-    report = (
-        db.query(MedicalReport)
-        .filter(MedicalReport.id == report_id)
-        .first()
-    )
-
-    if report is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Medical report not found.",
-        )
-
+def download_report_pdf(report_id: int, user: AppUser = Depends(current_user),
+                        db: Session = Depends(get_db)):
+    report = owned(db, user, report_id)
     try:
-        pdf_buffer = generate_medical_report_pdf(
-            report
-        )
-
+        buffer = generate_medical_report_pdf(report)
         return StreamingResponse(
-            pdf_buffer,
-            media_type="application/pdf",
-            headers={
-                "Content-Disposition": (
-                    f'attachment; filename="'
-                    f'DocHealthAI_Report_{report_id}.pdf"'
-                )
-            },
+            buffer, media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="DocHealthAI_Report_{report_id}.pdf"'}
         )
+    except Exception:
+        raise HTTPException(500, "Unable to generate the analysis PDF.")
 
-    except Exception as error:
-        print("PDF generation error:", repr(error))
 
-        raise HTTPException(
-            status_code=500,
-            detail="Unable to generate report PDF.",
-        )
+@app.post("/api/reports/{report_id}/ask")
+def ask_about_report(report_id: int, payload: ReportQuestion,
+                     user: AppUser = Depends(current_user), db: Session = Depends(get_db)):
+    return answer_report_question(owned(db, user, report_id), payload.question)
+
+
+@app.get("/api/stats")
+def stats(user: AppUser = Depends(current_user), db: Session = Depends(get_db)):
+    reports = db.query(MedicalReport).filter(MedicalReport.owner_id == user.id).all()
+    return {
+        "total_reports": len(reports),
+        "total_extracted_tests": sum(len(r.medical_results or []) for r in reports),
+        "outside_reference_count": sum(
+            item.get("status") in ("Above reference range", "Below reference range")
+            for r in reports for item in (r.medical_results or [])
+        ),
+        "last_updated": max((r.created_at for r in reports), default=None),
+    }
