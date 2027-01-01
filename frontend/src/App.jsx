@@ -1,574 +1,563 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Activity, ArrowLeft, BarChart3, Bell, CheckCircle2, ChevronRight,
+  Clock3, Download, FileHeart, FileText, HeartPulse, LayoutDashboard,
+  Loader2, LogIn, LogOut, Menu, MessageSquareText, RefreshCw, Search,
+  Send, Settings, ShieldAlert, ShieldCheck, Sparkles, Trash2, Upload,
+  UserRound, X,
+} from "lucide-react";
+import {
+  Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis,
+} from "recharts";
 
 import ReportUpload from "./components/ReportUpload";
 import MedicalResults from "./components/MedicalResults";
-import api from "./services/api";
-
-import {
-  LayoutDashboard,
-  FileText,
-  MessageSquare,
-  Activity,
-  HeartPulse,
-  Settings,
-  Bell,
-  Clock,
-  ChevronRight,
-  ArrowLeft,
-  Loader2,
-  RefreshCw,
-  Trash2,
-} from "lucide-react";
+import api, { SESSION_KEY, messageFromError } from "./services/api";
 
 const navigation = [
-  [LayoutDashboard, "Dashboard"],
-  [FileText, "Medical Reports"],
-  [MessageSquare, "AI Assistant"],
-  [Activity, "Health Analytics"],
-  [HeartPulse, "Medical History"],
-  [Settings, "Settings"],
+  { id: "Dashboard", icon: LayoutDashboard },
+  { id: "Medical Reports", icon: FileText },
+  { id: "AI Assistant", icon: MessageSquareText },
+  { id: "Health Analytics", icon: BarChart3 },
+  { id: "Medical History", icon: FileHeart },
+  { id: "Settings", icon: Settings },
 ];
 
-function App() {
-  const [reports, setReports] = useState([]);
-  const [reportsLoading, setReportsLoading] = useState(true);
-  const [reportsError, setReportsError] = useState("");
+const dateFormat = (date) =>
+  date ? new Date(date).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Not yet";
 
-  const [selectedReport, setSelectedReport] = useState(null);
-  const [detailLoading, setDetailLoading] = useState(false);
+function Warning({ children }) {
+  return (
+    <div className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-900">
+      <ShieldAlert size={19} className="mt-0.5 shrink-0" />
+      <div>{children}</div>
+    </div>
+  );
+}
 
-  const [deletingId, setDeletingId] = useState(null);
-  const [deleteError, setDeleteError] = useState("");
-  const [deleteSuccess, setDeleteSuccess] = useState("");
+function Empty({ title, description, action }) {
+  return (
+    <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-6 py-14 text-center">
+      <FileText className="mx-auto mb-3 text-slate-300" size={32} />
+      <h3 className="font-semibold text-slate-800">{title}</h3>
+      <p className="mx-auto mt-2 max-w-md text-sm text-slate-500">{description}</p>
+      {action}
+    </div>
+  );
+}
 
-  // Hide dashboard while a report is opening or displayed
-  const isReportView = Boolean(selectedReport) || detailLoading;
+function AuthScreen({ onAuthenticated }) {
+  const [mode, setMode] = useState("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
-  // Fetch saved reports
-  const loadReports = useCallback(async () => {
+  const submit = async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
     try {
-      setReportsError("");
-
-      const response = await api.get("/api/reports");
-
-      setReports(response.data);
-    } catch (error) {
-      console.error("Report history error:", error);
-
-      setReportsError("Unable to load saved reports. Please try again.");
+      const response = await api.post(
+        mode === "login" ? "/api/auth/login" : "/api/auth/register",
+        { email: email.trim(), password },
+      );
+      const { access_token, user } = response.data;
+      sessionStorage.setItem(SESSION_KEY, access_token);
+      onAuthenticated(user);
+    } catch (err) {
+      setError(messageFromError(err));
     } finally {
-      setReportsLoading(false);
+      setBusy(false);
     }
+  };
+
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-slate-50 p-5">
+      <div className="grid w-full max-w-5xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl lg:grid-cols-2">
+        <div className="flex flex-col justify-between bg-gradient-to-br from-blue-700 via-blue-600 to-indigo-800 p-8 text-white md:p-12">
+          <div className="flex items-center gap-3 text-xl font-bold">
+            <span className="rounded-xl bg-white/15 p-2"><HeartPulse size={28} /></span>
+            DocHealth AI
+          </div>
+          <div className="my-14">
+            <p className="text-sm font-semibold uppercase tracking-[0.22em] text-blue-100">Your report workspace</p>
+            <h1 className="mt-4 text-4xl font-bold leading-tight">Understand extracted lab results at a glance.</h1>
+            <p className="mt-5 max-w-md leading-7 text-blue-100">
+              Upload synthetic PDF reports, inspect extracted values, see report trends, and keep your analyses organized.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 text-sm text-blue-100">
+            <ShieldCheck size={19} /> Signed-in, account-scoped report access
+          </div>
+        </div>
+        <div className="flex flex-col justify-center p-7 md:p-12">
+          <div className="mb-7">
+            <p className="text-sm font-semibold text-blue-600">Welcome</p>
+            <h2 className="mt-2 text-3xl font-bold text-slate-900">
+              {mode === "login" ? "Sign in" : "Create an account"}
+            </h2>
+            <p className="mt-2 text-sm text-slate-500">Your data is available only after signing in.</p>
+          </div>
+          <form className="space-y-4" onSubmit={submit}>
+            <label className="block text-sm font-semibold text-slate-700">
+              Email address
+              <input
+                type="email" autoComplete="email" required value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 outline-none focus:border-blue-500"
+                placeholder="you@example.com"
+              />
+            </label>
+            <label className="block text-sm font-semibold text-slate-700">
+              Password
+              <input
+                type="password" required minLength={10} maxLength={128}
+                autoComplete={mode === "login" ? "current-password" : "new-password"}
+                value={password} onChange={(event) => setPassword(event.target.value)}
+                className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 outline-none focus:border-blue-500"
+                placeholder="At least 10 characters"
+              />
+            </label>
+            {error && <div role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+            <button disabled={busy} type="submit"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 font-semibold text-white hover:bg-blue-700 disabled:opacity-60">
+              {busy ? <Loader2 className="animate-spin" size={18} /> : <LogIn size={18} />}
+              {mode === "login" ? "Sign in" : "Create account"}
+            </button>
+          </form>
+          <button
+            className="mt-5 text-sm font-medium text-blue-700 hover:underline"
+            onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(""); }}
+          >
+            {mode === "login" ? "New here? Create an account" : "Already registered? Sign in"}
+          </button>
+          <div className="mt-8">
+            <Warning><strong>Demo only.</strong> Do not upload actual patient reports. This software is not approved for clinical use, and account security alone does not establish medical-data compliance.</Warning>
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function Stat({ icon: Icon, label, value, note }) {
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="flex items-center justify-between">
+        <p className="text-sm font-medium text-slate-500">{label}</p>
+        <span className="rounded-xl bg-blue-50 p-2 text-blue-600"><Icon size={19} /></span>
+      </div>
+      <p className="mt-4 text-3xl font-bold tracking-tight text-slate-900">{value}</p>
+      <p className="mt-1 text-xs text-slate-400">{note}</p>
+    </div>
+  );
+}
+
+function ReportList({ reports, open, remove, deletingId, showAll = false }) {
+  const items = showAll ? reports : reports.slice(0, 5);
+  if (!items.length) {
+    return <Empty title="No reports uploaded yet" description="Upload a synthetic medical PDF to see it here." />;
+  }
+  return (
+    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="divide-y divide-slate-100">
+        {items.map((report) => (
+          <div key={report.id} className="flex flex-wrap items-center gap-4 p-5 transition hover:bg-slate-50">
+            <button onClick={() => open(report.id)} className="flex min-w-0 flex-1 items-center gap-4 text-left">
+              <span className="rounded-xl bg-blue-50 p-3 text-blue-600"><FileText size={20} /></span>
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-semibold text-slate-800">{report.filename}</span>
+                <span className="mt-1 block text-xs text-slate-500">
+                  {dateFormat(report.created_at)} · {report.total_pages} pages · {report.total_tests_extracted} tests
+                </span>
+              </span>
+            </button>
+            <div className="flex items-center gap-2">
+              <button onClick={() => open(report.id)}
+                className="rounded-lg px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50">
+                View <ChevronRight size={14} className="inline" />
+              </button>
+              <button aria-label={`Delete ${report.filename}`} title="Delete report"
+                disabled={deletingId === report.id} onClick={() => remove(report.id)}
+                className="rounded-lg border border-red-100 p-2 text-red-600 hover:bg-red-50 disabled:opacity-50">
+                {deletingId === report.id ? <Loader2 size={17} className="animate-spin" /> : <Trash2 size={17} />}
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function App() {
+  const [user, setUser] = useState(null);
+  const [initializing, setInitializing] = useState(true);
+  const [page, setPage] = useState("Dashboard");
+  const [mobileMenu, setMobileMenu] = useState(false);
+  const [reports, setReports] = useState([]);
+  const [stats, setStats] = useState(null);
+  const [selectedReport, setSelectedReport] = useState(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [loadingReports, setLoadingReports] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState("");
+  const [assistantReport, setAssistantReport] = useState("");
+  const [assistantAnswer, setAssistantAnswer] = useState(null);
+  const [asking, setAsking] = useState(false);
+
+  const logout = useCallback(() => {
+    sessionStorage.removeItem(SESSION_KEY);
+    setUser(null);
+    setReports([]);
+    setStats(null);
+    setSelectedReport(null);
+    setAssistantAnswer(null);
+    setPage("Dashboard");
   }, []);
 
-  // Load reports when application opens
-  useEffect(() => {
-    loadReports();
-  }, [loadReports]);
-
-  // Open an existing report
-  const openReport = async (reportId) => {
-    setDetailLoading(true);
-    setSelectedReport(null);
-
+  const reportLoad = useCallback(async () => {
+    setLoadingReports(true);
     try {
-      const response = await api.get(`/api/reports/${reportId}`);
-
-      setSelectedReport(response.data);
-
-      window.scrollTo({
-        top: 0,
-        behavior: "smooth",
-      });
-    } catch (error) {
-      console.error("Report details error:", error);
-
-      alert("Unable to open this report. Please try again.");
+      const [history, summary] = await Promise.all([
+        api.get("/api/reports"),
+        api.get("/api/stats"),
+      ]);
+      setReports(history.data);
+      setStats(summary.data);
+      setError("");
+    } catch (err) {
+      setError(messageFromError(err));
+      if (err?.response?.status === 401) logout();
     } finally {
-      setDetailLoading(false);
+      setLoadingReports(false);
+    }
+  }, [logout]);
+
+  useEffect(() => {
+    async function bootstrap() {
+      if (!sessionStorage.getItem(SESSION_KEY)) {
+        setInitializing(false);
+        return;
+      }
+      try {
+        const response = await api.get("/api/auth/me");
+        setUser(response.data);
+      } catch {
+        sessionStorage.removeItem(SESSION_KEY);
+      } finally {
+        setInitializing(false);
+      }
+    }
+    bootstrap();
+  }, []);
+
+  useEffect(() => {
+    if (user) reportLoad();
+  }, [user, reportLoad]);
+
+  const go = (next) => {
+    setPage(next);
+    setSelectedReport(null);
+    setMobileMenu(false);
+    setNotice("");
+    setError("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const openReport = async (id) => {
+    setLoadingDetail(true);
+    setError("");
+    try {
+      const response = await api.get(`/api/reports/${id}`);
+      setSelectedReport(response.data);
+      setPage("Medical Reports");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (err) {
+      setError(messageFromError(err));
+    } finally {
+      setLoadingDetail(false);
     }
   };
 
-  // Return to dashboard
-  const backToDashboard = () => {
-    setSelectedReport(null);
-    setDetailLoading(false);
-
-    window.scrollTo({
-      top: 0,
-      behavior: "smooth",
-    });
-  };
-
-  // Delete a saved medical report
-  const deleteReport = async (reportId) => {
-    const confirmed = window.confirm(
-      "Are you sure you want to delete this medical report? This action cannot be undone.",
-    );
-
-    if (!confirmed) return;
-
-    setDeletingId(reportId);
-    setDeleteError("");
-    setDeleteSuccess("");
-
+  const deleteReport = async (id) => {
+    if (!window.confirm("Permanently delete this extracted report? This cannot be undone.")) return;
+    setDeletingId(id);
+    setNotice("");
     try {
-      await api.delete(`/api/reports/${reportId}`);
-
-      // Close details if the deleted report is currently open
-      if (selectedReport?.id === reportId) {
-        setSelectedReport(null);
-      }
-
-      // Refresh report history
-      await loadReports();
-
-      setDeleteSuccess("Medical report deleted successfully.");
-    } catch (error) {
-      console.error("Delete report error:", error);
-
-      setDeleteError(
-        error.response?.data?.detail ||
-          "Unable to delete this report. Please try again.",
-      );
+      await api.delete(`/api/reports/${id}`);
+      if (selectedReport?.id === id) setSelectedReport(null);
+      await reportLoad();
+      setNotice("Report deleted.");
+    } catch (err) {
+      setError(messageFromError(err));
     } finally {
       setDeletingId(null);
     }
   };
 
-  // Dashboard statistics
-  const stats = [
-    {
-      title: "Total Reports",
-      value: reports.length.toString(),
-      description: "Saved medical reports",
-      icon: FileText,
-      color: "blue",
-    },
-    {
-      title: "Health Records",
-      value: "—",
-      description: "Not available yet",
-      icon: HeartPulse,
-      color: "purple",
-    },
-    {
-      title: "AI Analyses",
-      value: "—",
-      description: "Not available yet",
-      icon: Activity,
-      color: "green",
-    },
-    {
-      title: "Last Updated",
-      value: reports.length
-        ? new Date(reports[0].created_at).toLocaleDateString()
-        : "Not yet",
-      description: "Latest saved report",
-      icon: Clock,
-      color: "orange",
-    },
-  ];
+  const downloadReport = async (id) => {
+    setNotice("");
+    try {
+      const response = await api.get(`/api/reports/${id}/download`, { responseType: "blob" });
+      const url = URL.createObjectURL(new Blob([response.data], { type: "application/pdf" }));
+      const element = document.createElement("a");
+      element.href = url;
+      element.download = `DocHealthAI_Report_${id}.pdf`;
+      document.body.appendChild(element);
+      element.click();
+      element.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setError(messageFromError(err));
+    }
+  };
+
+  const ask = async (event) => {
+    event.preventDefault();
+    if (!assistantReport || !query.trim()) return;
+    setAsking(true);
+    setAssistantAnswer(null);
+    try {
+      const response = await api.post(`/api/reports/${assistantReport}/ask`, { question: query });
+      setAssistantAnswer(response.data.answer);
+    } catch (err) {
+      setAssistantAnswer(messageFromError(err));
+    } finally {
+      setAsking(false);
+    }
+  };
+
+  const filteredReports = useMemo(
+    () => reports.filter((r) => r.filename.toLowerCase().includes(search.toLowerCase())),
+    [reports, search],
+  );
+
+  const chartData = useMemo(
+    () => [...reports].reverse().slice(-10).map((r, index) => ({
+      name: `#${index + 1}`,
+      tests: r.total_tests_extracted,
+      filename: r.filename,
+    })),
+    [reports],
+  );
+
+  if (initializing) {
+    return <div className="flex min-h-screen items-center justify-center gap-3 text-blue-700"><Loader2 className="animate-spin" /> Connecting to DocHealth AI...</div>;
+  }
+
+  if (!user) {
+    return <AuthScreen onAuthenticated={(nextUser) => { setUser(nextUser); setPage("Dashboard"); }} />;
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800">
-      {/* ================= SIDEBAR ================= */}
-
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-slate-200 bg-white lg:flex">
-        {/* Logo */}
-        <div className="flex h-20 items-center gap-3 border-b border-slate-100 px-6">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
-            <HeartPulse size={25} />
-          </div>
-
-          <div>
-            <h1 className="text-lg font-bold tracking-tight text-slate-900">
-              DocHealth AI
-            </h1>
-
-            <p className="text-xs text-slate-400">Healthcare Intelligence</p>
-          </div>
+      <aside className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-slate-200 bg-white transition-transform lg:translate-x-0 ${mobileMenu ? "translate-x-0" : "-translate-x-full"}`}>
+        <div className="flex h-20 items-center justify-between border-b border-slate-100 px-5">
+          <button onClick={() => go("Dashboard")} className="flex items-center gap-3 text-left">
+            <span className="rounded-xl bg-blue-600 p-2 text-white"><HeartPulse size={25} /></span>
+            <span><span className="block text-lg font-bold text-slate-900">DocHealth AI</span><span className="text-xs text-slate-400">Report intelligence</span></span>
+          </button>
+          <button onClick={() => setMobileMenu(false)} className="lg:hidden" aria-label="Close menu"><X size={19} /></button>
         </div>
-
-        {/* Navigation */}
-        <div className="px-4 pt-8">
-          <p className="mb-3 px-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">
-            Workspace
-          </p>
-
-          <nav className="space-y-1">
-            {navigation.map(([Icon, name], index) => (
-              <button
-                key={name}
-                className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm transition ${
-                  index === 0
-                    ? "bg-blue-50 font-semibold text-blue-700"
-                    : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"
-                }`}
-              >
-                <Icon size={19} />
-                {name}
-              </button>
-            ))}
-          </nav>
-        </div>
-
-        {/* Sidebar Footer */}
-        <div className="mt-auto p-4">
-          <div className="rounded-2xl border border-blue-100 bg-blue-50 p-4">
-            <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-xl bg-white text-blue-600">
-              <HeartPulse size={20} />
-            </div>
-
-            <h3 className="text-sm font-semibold text-slate-800">
-              Your health matters
-            </h3>
-
-            <p className="mt-1 text-xs leading-5 text-slate-500">
-              Keep your medical records organized in one workspace.
-            </p>
-          </div>
-
-          <p className="mt-5 text-center text-[11px] text-slate-400">
-            DocHealth AI · Version 1.0
-          </p>
+        <nav className="space-y-1 px-3 pt-7" aria-label="Main navigation">
+          <p className="mb-3 px-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Workspace</p>
+          {navigation.map(({ id, icon: Icon }) => (
+            <button key={id} onClick={() => go(id)}
+              className={`flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-sm transition ${page === id ? "bg-blue-50 font-semibold text-blue-700" : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"}`}>
+              <Icon size={19} /> {id}
+            </button>
+          ))}
+        </nav>
+        <div className="mt-auto space-y-4 p-4">
+          <Warning>Demonstration only. Use fictional test reports, not patient information.</Warning>
+          <button onClick={logout} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100">
+            <LogOut size={18} /> Sign out
+          </button>
         </div>
       </aside>
 
-      {/* ================= MAIN CONTENT ================= */}
-
+      {mobileMenu && <button aria-label="Close navigation" className="fixed inset-0 z-30 bg-slate-900/40 lg:hidden" onClick={() => setMobileMenu(false)} />}
       <main className="min-w-0 lg:ml-64">
-        {/* Top Navigation */}
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-slate-200 bg-white/95 px-5 backdrop-blur md:px-8">
-          <div className="flex items-center gap-2 lg:hidden">
-            <HeartPulse className="text-blue-600" size={24} />
-
-            <span className="font-bold text-slate-900">DocHealth AI</span>
-          </div>
-
-          <p className="hidden text-sm text-slate-500 lg:block">
-            Healthcare workspace
-          </p>
-
-          <div className="ml-auto flex items-center gap-3">
-            <button
-              aria-label="Notifications"
-              className="rounded-xl border border-slate-200 p-2.5 text-slate-500 hover:bg-slate-50"
-            >
-              <Bell size={18} />
-            </button>
-
-            <div className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-1.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-100 text-sm font-bold text-blue-700">
-                U
-              </div>
-
-              <span className="text-sm font-medium">User</span>
-            </div>
+        <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-slate-200 bg-white/95 px-5 backdrop-blur md:px-8">
+          <button className="lg:hidden" aria-label="Open navigation" onClick={() => setMobileMenu(true)}><Menu size={22} /></button>
+          <p className="text-sm font-medium text-slate-500">{page}</p>
+          <div className="ml-auto flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm">
+            <UserRound size={17} className="text-blue-600" />
+            <span className="max-w-40 truncate">{user.email}</span>
           </div>
         </header>
 
-        {/* Main Container */}
-        <div className="mx-auto max-w-[1600px] space-y-8 p-5 md:p-8">
-          <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            <strong>Demo only.</strong> There is no sign-in or private per-user storage yet.
-            Do not upload real patient reports or personal medical data.
+        <div className="mx-auto max-w-[1400px] space-y-7 p-5 md:p-8">
+          <div>
+            <p className="text-sm font-semibold text-blue-600">Workspace / {page}</p>
+            <h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-900">
+              {selectedReport ? "Medical Report Details" : page}
+            </h1>
+            <p className="mt-2 text-sm text-slate-500">
+              {selectedReport ? "Review your extracted test results and reference limits." : "Your personal report analysis workspace."}
+            </p>
           </div>
-          {/* ================= DASHBOARD HEADING ================= */}
+          {notice && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
+          {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
 
-          {!isReportView && (
-            <>
-              <section>
-                <p className="text-sm font-medium text-blue-600">Overview</p>
+          {loadingDetail && <div className="flex items-center justify-center gap-2 rounded-xl bg-white p-10"><Loader2 className="animate-spin text-blue-600" /> Loading report...</div>}
 
-                <h2 className="mt-1 text-3xl font-bold tracking-tight text-slate-900">
-                  Dashboard
-                </h2>
-
-                <p className="mt-2 text-sm text-slate-500">
-                  Welcome back! Here's your health overview.
-                </p>
-              </section>
-
-              {/* ================= STATISTICS ================= */}
-
-              <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                {stats.map((item) => {
-                  const Icon = item.icon;
-
-                  const iconColors = {
-                    blue: "bg-blue-50 text-blue-600",
-                    purple: "bg-purple-50 text-purple-600",
-                    green: "bg-emerald-50 text-emerald-600",
-                    orange: "bg-orange-50 text-orange-600",
-                  };
-
-                  return (
-                    <div
-                      key={item.title}
-                      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
-                    >
-                      <div className="flex items-center justify-between">
-                        <p className="text-sm font-medium text-slate-500">
-                          {item.title}
-                        </p>
-
-                        <div
-                          className={`rounded-xl p-2.5 ${iconColors[item.color]}`}
-                        >
-                          <Icon size={20} />
-                        </div>
-                      </div>
-
-                      <h3 className="mt-4 text-3xl font-bold tracking-tight text-slate-900">
-                        {item.value}
-                      </h3>
-
-                      <p className="mt-1 text-xs text-slate-400">
-                        {item.description}
-                      </p>
-                    </div>
-                  );
-                })}
-              </section>
-            </>
-          )}
-
-          {/* ================= REPORT DETAILS ================= */}
-
-          {selectedReport && (
+          {selectedReport && !loadingDetail && (
             <section className="space-y-5">
-              <div>
-                <button
-                  onClick={backToDashboard}
-                  className="flex items-center gap-2 text-sm font-semibold text-blue-600 transition hover:text-blue-700"
-                >
-                  <ArrowLeft size={17} />
-                  Back to Dashboard
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <button onClick={() => setSelectedReport(null)} className="flex items-center gap-2 text-sm font-semibold text-blue-700 hover:underline"><ArrowLeft size={17} /> Back to reports</button>
+                <button onClick={() => downloadReport(selectedReport.id)} className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"><Download size={16} /> Download analysis PDF</button>
               </div>
-
               <MedicalResults data={selectedReport} />
+              <Warning>Only extracted values are shown. Missing or inaccurate OCR results are possible. Cross-check every result with the source document.</Warning>
             </section>
           )}
 
-          {/* ================= REPORT LOADING ================= */}
-
-          {detailLoading && (
-            <div className="flex min-h-[300px] flex-col items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white p-10 text-sm text-slate-500">
-              <Loader2 className="animate-spin text-blue-600" size={28} />
-              Loading saved report...
-            </div>
-          )}
-
-          {/* ================= REPORT UPLOAD ================= */}
-
-          {!isReportView && (
+          {!selectedReport && page === "Dashboard" && (
             <>
-              <section className="space-y-6">
-                <div>
-                  <h3 className="text-xl font-bold text-slate-900">
-                    Medical Report Center
-                  </h3>
-
-                  <p className="mt-1 text-sm text-slate-500">
-                    Upload, extract and review your medical test results.
-                  </p>
-                </div>
-
-                <div className="min-w-0">
-                  <ReportUpload onReportUploaded={loadReports} />
-                </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <Stat icon={FileText} label="Total Reports" value={stats?.total_reports ?? "—"} note="Your saved analyses" />
+                <Stat icon={Activity} label="Extracted Tests" value={stats?.total_extracted_tests ?? "—"} note="Recognized measurements" />
+                <Stat icon={ShieldAlert} label="Outside Reference" value={stats?.outside_reference_count ?? "—"} note="Matches against printed limits" />
+                <Stat icon={Clock3} label="Last Updated" value={stats?.last_updated ? new Date(stats.last_updated).toLocaleDateString() : "Not yet"} note="Latest saved report" />
+              </div>
+              <section>
+                <h2 className="mb-4 text-xl font-bold text-slate-900">Analyze a Medical Report</h2>
+                <ReportUpload onReportUploaded={reportLoad} />
               </section>
-
-              {/* ================= RECENT REPORTS ================= */}
-
-              <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                {/* Section Header */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-6 py-5">
-                  <div>
-                    <h3 className="text-lg font-bold text-slate-900">
-                      Recent Medical Reports
-                    </h3>
-
-                    <p className="mt-1 text-sm text-slate-500">
-                      Saved documents from your database
-                    </p>
-                  </div>
-
-                  <button
-                    onClick={loadReports}
-                    disabled={reportsLoading}
-                    className="flex items-center gap-2 text-sm font-semibold text-blue-600 hover:text-blue-700 disabled:opacity-50"
-                  >
-                    <RefreshCw
-                      size={15}
-                      className={reportsLoading ? "animate-spin" : ""}
-                    />
-                    Refresh
-                  </button>
+              <section>
+                <div className="mb-4 flex items-center justify-between gap-3">
+                  <h2 className="text-xl font-bold text-slate-900">Recent Medical Reports</h2>
+                  <button onClick={() => go("Medical Reports")} className="text-sm font-semibold text-blue-700 hover:underline">View all</button>
                 </div>
-
-                {/* Delete Success */}
-                {deleteSuccess && (
-                  <div className="mx-6 mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">
-                    {deleteSuccess}
-                  </div>
-                )}
-
-                {/* Delete Error */}
-                {deleteError && (
-                  <div className="mx-6 mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">
-                    {deleteError}
-                  </div>
-                )}
-
-                {/* Loading / Error / Empty / Reports */}
-                {reportsLoading ? (
-                  <div className="p-10 text-center text-sm text-slate-500">
-                    <Loader2 className="mx-auto mb-3 animate-spin" size={22} />
-                    Loading saved reports...
-                  </div>
-                ) : reportsError ? (
-                  <div className="p-10 text-center text-sm text-red-600">
-                    {reportsError}
-
-                    <button
-                      onClick={loadReports}
-                      className="ml-2 font-semibold underline"
-                    >
-                      Retry
-                    </button>
-                  </div>
-                ) : reports.length === 0 ? (
-                  <div className="p-10 text-center">
-                    <FileText
-                      className="mx-auto mb-3 text-slate-300"
-                      size={36}
-                    />
-
-                    <p className="font-semibold text-slate-700">
-                      No medical reports yet
-                    </p>
-
-                    <p className="mt-1 text-sm text-slate-500">
-                      Upload a PDF to create your first report.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="divide-y divide-slate-100">
-                    {reports.map((report) => (
-                      <div
-                        key={report.id}
-                        className="flex flex-wrap items-center justify-between gap-4 px-6 py-5 transition hover:bg-slate-50"
-                      >
-                        {/* Report Details */}
-                        <button
-                          onClick={() => openReport(report.id)}
-                          className="flex min-w-0 flex-1 items-center gap-4 text-left"
-                        >
-                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-                            <FileText size={21} />
-                          </div>
-
-                          <div className="min-w-0">
-                            <h4 className="truncate text-sm font-semibold text-slate-800">
-                              {report.filename}
-                            </h4>
-
-                            <p className="mt-1 text-xs text-slate-400">
-                              {new Date(report.created_at).toLocaleString()}
-                              {" · "}
-                              {report.total_pages} page(s)
-                              {" · "}
-                              {report.total_tests_extracted} tests
-                            </p>
-                          </div>
-                        </button>
-
-                        {/* Report Actions */}
-                        <div className="flex shrink-0 items-center gap-3">
-                          <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">
-                            Saved
-                          </span>
-
-                          {/* Delete */}
-                          <button
-                            onClick={() => deleteReport(report.id)}
-                            disabled={deletingId === report.id}
-                            aria-label={`Delete ${report.filename}`}
-                            title="Delete report"
-                            className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-100 text-red-500 transition hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            {deletingId === report.id ? (
-                              <Loader2 size={17} className="animate-spin" />
-                            ) : (
-                              <Trash2 size={17} />
-                            )}
-                          </button>
-
-                          {/* Open Report */}
-                          <button
-                            onClick={() => openReport(report.id)}
-                            aria-label={`Open ${report.filename}`}
-                            title="Open report"
-                            className="text-slate-400 transition hover:text-blue-600"
-                          >
-                            <ChevronRight size={18} />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
-
-              {/* ================= AI ASSISTANT ================= */}
-
-              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                <div className="flex items-start gap-4">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-purple-600">
-                    <MessageSquare size={23} />
-                  </div>
-
-                  <div>
-                    <h3 className="text-lg font-bold text-slate-900">
-                      DocHealth AI Assistant
-                    </h3>
-
-                    <p className="mt-1 text-sm text-slate-500">
-                      Ask questions about your uploaded medical reports.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="mt-5 flex flex-col gap-3 sm:flex-row">
-                  <input
-                    disabled
-                    placeholder="AI assistant will be available in a future milestone..."
-                    className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm"
-                  />
-
-                  <button
-                    disabled
-                    className="rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white opacity-50"
-                  >
-                    Ask AI
-                  </button>
-                </div>
-
-                <p className="mt-3 text-xs text-slate-400">
-                  AI assistant functionality is not connected yet.
-                </p>
+                <ReportList reports={reports} open={openReport} remove={deleteReport} deletingId={deletingId} />
               </section>
             </>
           )}
 
-          {/* ================= FOOTER ================= */}
+          {!selectedReport && page === "Medical Reports" && (
+            <section className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 sm:max-w-md">
+                  <Search size={17} className="text-slate-400" />
+                  <input className="w-full bg-transparent text-sm outline-none" placeholder="Search reports..." value={search} onChange={(e) => setSearch(e.target.value)} />
+                </label>
+                <button disabled={loadingReports} onClick={reportLoad} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold hover:bg-slate-50">
+                  <RefreshCw size={16} className={loadingReports ? "animate-spin" : ""} /> Refresh
+                </button>
+              </div>
+              <ReportList showAll reports={filteredReports} open={openReport} remove={deleteReport} deletingId={deletingId} />
+              <p className="text-xs text-slate-400">Stored reports are scoped to your account. The original PDFs are not stored.</p>
+            </section>
+          )}
 
-          <footer className="border-t border-slate-200 py-5 text-center text-xs text-slate-400">
-            © 2026 DocHealth AI · Healthcare information and report organization
-            platform
+          {!selectedReport && page === "AI Assistant" && (
+            <section className="space-y-5">
+              <Warning><strong>Rule-based report assistant.</strong> This feature answers limited questions from the values already extracted. It is not a generative medical chatbot and does not offer diagnoses or treatment.</Warning>
+              <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                <div className="mb-5 flex items-center gap-3">
+                  <span className="rounded-xl bg-purple-50 p-3 text-purple-600"><Sparkles size={23} /></span>
+                  <div><h2 className="font-bold text-slate-900">Ask about a report</h2><p className="mt-1 text-sm text-slate-500">Summaries and printed reference-limit comparisons</p></div>
+                </div>
+                {!reports.length ? <Empty title="No reports to analyze" description="Upload a synthetic report first." /> : (
+                  <form onSubmit={ask} className="space-y-4">
+                    <label className="block text-sm font-semibold text-slate-700">Select a saved report
+                      <select required value={assistantReport} onChange={(e) => { setAssistantReport(e.target.value); setAssistantAnswer(null); }}
+                        className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 outline-none focus:border-blue-500">
+                        <option value="">Choose a report</option>
+                        {reports.map((r) => <option key={r.id} value={r.id}>{r.filename} — {dateFormat(r.created_at)}</option>)}
+                      </select>
+                    </label>
+                    <label className="block text-sm font-semibold text-slate-700">Your question
+                      <input required minLength={3} maxLength={300} value={query} onChange={(e) => setQuery(e.target.value)}
+                        placeholder="Which values are outside range?" className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 outline-none focus:border-blue-500" />
+                    </label>
+                    <button type="submit" disabled={asking || !assistantReport} className="flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
+                      {asking ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />} Ask assistant
+                    </button>
+                  </form>
+                )}
+                {assistantAnswer && (
+                  <div role="status" className="mt-6 rounded-xl border border-blue-100 bg-blue-50 p-5 text-sm leading-7 text-slate-800">
+                    <p className="mb-2 font-bold text-blue-700">Report summary</p>{assistantAnswer}
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
+          {!selectedReport && page === "Health Analytics" && (
+            <section className="space-y-5">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <Stat icon={FileText} label="Saved Reports" value={stats?.total_reports ?? 0} note="Analyses per account" />
+                <Stat icon={Activity} label="Recognized Tests" value={stats?.total_extracted_tests ?? 0} note="Counts, not diagnoses" />
+                <Stat icon={ShieldAlert} label="Outside Reference" value={stats?.outside_reference_count ?? 0} note="Results requiring verification" />
+              </div>
+              <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                <h2 className="text-lg font-bold">Extracted tests per report</h2>
+                <p className="mt-1 text-sm text-slate-500">Latest 10 saved reports · based on recognized results only</p>
+                {chartData.length ? (
+                  <div className="mt-6 h-72">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={chartData}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                        <XAxis dataKey="name" fontSize={12} />
+                        <YAxis allowDecimals={false} fontSize={12} />
+                        <Tooltip formatter={(value) => [value, "Extracted tests"]} />
+                        <Bar dataKey="tests" fill="#2563eb" radius={[5, 5, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                ) : <Empty title="No analytics yet" description="Upload a synthetic report to generate actual counts." />}
+              </div>
+              <Warning>Analytics reflect only the values successfully extracted. They are not health-risk scores or medical conclusions.</Warning>
+            </section>
+          )}
+
+          {!selectedReport && page === "Medical History" && (
+            <section className="space-y-5">
+              <div className="rounded-2xl border border-slate-200 bg-white p-6">
+                <h2 className="text-lg font-bold">Your saved report timeline</h2>
+                <p className="mt-1 text-sm text-slate-500">Most recent analyses first. This is a document activity history, not a clinical record.</p>
+              </div>
+              {reports.length ? (
+                <div className="space-y-3">
+                  {reports.map((r) => (
+                    <button key={r.id} onClick={() => openReport(r.id)} className="flex w-full items-center gap-4 rounded-xl border border-slate-200 bg-white p-5 text-left hover:border-blue-200 hover:bg-blue-50/30">
+                      <span className="rounded-lg bg-blue-50 p-3 text-blue-600"><Clock3 size={18} /></span>
+                      <span className="min-w-0 flex-1"><strong className="block truncate text-sm">{r.filename}</strong><span className="mt-1 block text-xs text-slate-500">{dateFormat(r.created_at)} · {r.total_tests_extracted} recognized tests</span></span>
+                      <ChevronRight className="text-slate-400" size={18} />
+                    </button>
+                  ))}
+                </div>
+              ) : <Empty title="No history yet" description="Your uploaded report history will appear here." />}
+            </section>
+          )}
+
+          {!selectedReport && page === "Settings" && (
+            <section className="space-y-5">
+              <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                <h2 className="flex items-center gap-2 text-lg font-bold"><UserRound size={20} className="text-blue-600" /> Account</h2>
+                <p className="mt-4 text-sm text-slate-500">Signed in as</p>
+                <p className="mt-1 font-semibold text-slate-900">{user.email}</p>
+                <p className="mt-3 text-xs text-slate-400">Your session ends after 12 hours, on sign-out, or when this browser tab is closed.</p>
+                <button onClick={logout} className="mt-5 flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50"><LogOut size={17} /> Sign out</button>
+              </div>
+              <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                <h2 className="flex items-center gap-2 text-lg font-bold"><ShieldCheck className="text-blue-600" size={20} /> Data management</h2>
+                <p className="mt-2 text-sm text-slate-500">Delete saved extraction results individually. The original PDF is not stored by this application.</p>
+                <button onClick={() => go("Medical Reports")} className="mt-5 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700">Manage my reports</button>
+              </div>
+              <Warning>Do not use real patient information. Although report endpoints require authentication, this demo has not completed security testing, data-retention design, or medical regulatory review.</Warning>
+            </section>
+          )}
+          <footer className="border-t border-slate-200 pt-5 text-center text-xs text-slate-400">
+            © {new Date().getFullYear()} DocHealth AI · Educational demonstration · Not a diagnostic tool
           </footer>
         </div>
       </main>
