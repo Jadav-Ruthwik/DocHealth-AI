@@ -328,7 +328,7 @@ function App() {
     const escapeCsv = (value) => {
       const normalized = String(value ?? "");
       // Prefix spreadsheet formula indicators to avoid CSV formula injection.
-      const safe = /^[=+@\\-]/.test(normalized) ? "'" + normalized : normalized;
+      const safe = /^[=+@-]/.test(normalized) ? "'" + normalized : normalized;
       return '"' + safe.replaceAll('"', '""') + '"';
     };
     const rows = [
@@ -337,7 +337,7 @@ function App() {
         columns.map((column) => escapeCsv(item[column])).join(",")
       ),
     ];
-    const csv = new Blob(["\\uFEFF" + rows.join("\\r\\n")], { type: "text/csv;charset=utf-8" });
+    const csv = new Blob(["\uFEFF" + rows.join("\r\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(csv);
     const link = document.createElement("a");
     link.href = url;
