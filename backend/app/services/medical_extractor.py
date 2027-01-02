@@ -121,6 +121,23 @@ def normalize_text(text: str) -> str:
     for old, new in replacements.items():
         text = text.replace(old, new)
 
+    # Image-based laboratory PDF OCR sometimes confuses the superscript
+    # separator in 10^3/uL with apostrophes, or reads "^" as "4".
+    # Correct only complete blood-count *unit* strings, not arbitrary numbers.
+    text = re.sub(
+        r"(?<!\\d)10\\s*[’‘'\\u0060′]\\s*3(?=\\s*/\\s*[uµμ]L\\b)",
+        "10^3", text, flags=re.IGNORECASE,
+    )
+    text = re.sub(
+        r"(?<!\\d)1043(?=\\s*/\\s*[uµμ]L\\b)",
+        "10^3", text, flags=re.IGNORECASE,
+    )
+    # OCR confuses capital I with lowercase l in uIU/mL for TSH.
+    text = re.sub(
+        r"(?<![A-Za-z])ulU(?=\\s*/\\s*mL\\b)",
+        "uIU", text, flags=re.IGNORECASE,
+    )
+
     return text
 
 
