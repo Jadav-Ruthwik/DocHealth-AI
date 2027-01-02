@@ -26,18 +26,22 @@ export default function MedicalResults({ data }) {
 
   const normal = results.filter(isWithinRange).length;
   const abnormal = results.filter(isAbnormal).length;
+  const notEvaluated = results.length - normal - abnormal;
 
   const filteredResults =
     filter === "Normal"
       ? results.filter(isWithinRange)
       : filter === "Outside Range"
         ? results.filter(isAbnormal)
-        : results;
+        : filter === "No Reference"
+          ? results.filter((item) => !isWithinRange(item) && !isAbnormal(item))
+          : results;
 
   const filters = [
     { label: "All", count: results.length },
     { label: "Normal", count: normal },
     { label: "Outside Range", count: abnormal },
+    { label: "No Reference", count: notEvaluated },
   ];
 
   return (
@@ -75,7 +79,7 @@ export default function MedicalResults({ data }) {
       </div>
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <SummaryCard
           title="Total Tests"
           value={results.length}
@@ -95,6 +99,12 @@ export default function MedicalResults({ data }) {
           value={abnormal}
           icon={<AlertTriangle size={20} />}
           color="red"
+        />
+        <SummaryCard
+          title="No Reference"
+          value={notEvaluated}
+          icon={<FileText size={20} />}
+          color="gray"
         />
       </div>
 
@@ -146,6 +156,7 @@ export default function MedicalResults({ data }) {
             <tbody className="divide-y divide-slate-100">
               {filteredResults.map((item, index) => {
                 const abnormalResult = isAbnormal(item);
+                const withinRange = isWithinRange(item);
 
                 const reference =
                   item.reference_min != null && item.reference_max != null
@@ -189,13 +200,17 @@ export default function MedicalResults({ data }) {
                         className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-2 text-xs font-semibold ${
                           abnormalResult
                             ? "bg-red-50 text-red-700"
-                            : "bg-emerald-50 text-emerald-700"
+                            : withinRange
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-slate-100 text-slate-700"
                         }`}
                       >
                         {abnormalResult ? (
                           <AlertTriangle size={13} />
-                        ) : (
+                        ) : withinRange ? (
                           <CheckCircle size={13} />
+                        ) : (
+                          <FileText size={13} />
                         )}
 
                         {item.status}
@@ -254,6 +269,10 @@ function SummaryCard({ title, value, icon, color }) {
     red: {
       icon: "bg-red-50 text-red-600",
       number: "text-red-700",
+    },
+    gray: {
+      icon: "bg-slate-100 text-slate-700",
+      number: "text-slate-800",
     },
   };
 
