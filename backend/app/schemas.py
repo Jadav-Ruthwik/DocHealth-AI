@@ -29,3 +29,15 @@ class PasswordResetRequest(BaseModel):
 class PasswordResetConfirm(BaseModel):
     token: str = Field(min_length=20, max_length=256)
     new_password: str = Field(min_length=10, max_length=128)
+
+
+class ProfileNameUpdate(BaseModel):
+    display_name: str = Field(min_length=2, max_length=60)
+
+    @field_validator("display_name")
+    @classmethod
+    def check_name(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if len(value) < 2 or any(ord(ch) < 32 for ch in value):
+            raise ValueError("Enter a name between 2 and 60 characters.")
+        return value
