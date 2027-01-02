@@ -14,7 +14,8 @@ from app.assistant import answer_report_question
 from app.auth import current_user, hash_password, issue_token, limit_auth_attempts, verify_password
 from app.database import Base, engine, get_db
 from app.models import AppUser, MedicalReport
-from app.schemas import Credentials, ReportQuestion
+from app.schemas import Credentials, ReportQuestion, PasswordResetRequest, PasswordResetConfirm
+from app.password_reset import request_reset, consume_reset
 from app.services.medical_extractor import extract_medical_results
 from app.services.medical_validator import validate_medical_document
 from app.services.ocr_service import extract_text_with_ocr
@@ -65,6 +66,18 @@ def login(payload: Credentials, request: Request, db: Session = Depends(get_db))
         raise HTTPException(401, "Incorrect email or password.")
     return {"access_token": issue_token(user.id), "token_type": "bearer",
             "user": {"id": user.id, "email": user.email}}
+
+
+@app.post("/api/auth/forgot-password")
+def forgot_password(payload: PasswordResetRequest, request: Request, db: Session = Depends(get_db)):
+    limit_auth_attempts(request)
+    return request_reset(db, payload.email)
+
+
+@app.post("/api/auth/reset-password")
+def reset_password(payload: PasswordResetConfirm, request: Request, db: Session = Depends(get_db)):
+    limit_auth_attempts(request)
+    return consume_reset(db, payload.token, payload.new_password)
 
 
 @app.get("/api/auth/me")
