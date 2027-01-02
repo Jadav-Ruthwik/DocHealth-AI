@@ -10,6 +10,9 @@ import {
   Database,
   FileSearch,
   Sparkles,
+  ArrowRight,
+  RotateCcw,
+  X,
 } from "lucide-react";
 
 import api from "../services/api";
@@ -43,13 +46,24 @@ const stages = [
   },
 ];
 
-export default function ReportUpload({ onReportUploaded }) {
+export default function ReportUpload({ onReportUploaded, onOpenReport }) {
   const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState("");
   const [refreshWarning, setRefreshWarning] = useState("");
   const [reportData, setReportData] = useState(null);
+
+  const resetUpload = () => {
+    if (loading) return;
+    setFile(null);
+    setProgress(0);
+    setReportData(null);
+    setRefreshWarning("");
+    setError("");
+    const input = document.getElementById("dochealth-pdf-input");
+    if (input) input.value = "";
+  };
 
   // Simulated progress estimate while the server processes the request.
   useEffect(() => {
@@ -93,6 +107,8 @@ export default function ReportUpload({ onReportUploaded }) {
       setProgress(100);
       setReportData(response.data);
       setFile(null);
+      const input = document.getElementById("dochealth-pdf-input");
+      if (input) input.value = "";
 
       // Refresh dashboard separately
       if (onReportUploaded) {
@@ -156,6 +172,7 @@ export default function ReportUpload({ onReportUploaded }) {
           </p>
 
           <input
+            id="dochealth-pdf-input"
             type="file"
             accept=".pdf,application/pdf"
             disabled={loading}
@@ -178,12 +195,14 @@ export default function ReportUpload({ onReportUploaded }) {
               ) {
                 setFile(null);
                 setError("Please select a PDF file.");
+                e.target.value = "";
                 return;
               }
 
               if (selected.size > 10 * 1024 * 1024) {
                 setFile(null);
                 setError("File size must not exceed 10 MB.");
+                e.target.value = "";
                 return;
               }
 
@@ -191,6 +210,13 @@ export default function ReportUpload({ onReportUploaded }) {
             }}
           />
         </label>
+
+        {file && !loading && (
+          <div className="mt-3 flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3 text-sm">
+            <span className="min-w-0 truncate text-slate-600">{file.name} · {(file.size / 1024 / 1024).toFixed(2)} MB</span>
+            <button type="button" onClick={resetUpload} aria-label="Remove selected PDF" className="ml-3 rounded-lg p-2 text-slate-500 hover:bg-slate-200 hover:text-red-600"><X size={17} /></button>
+          </div>
+        )}
 
         {/* Processing Progress */}
         {loading && (
@@ -268,6 +294,19 @@ export default function ReportUpload({ onReportUploaded }) {
           <div className="mt-4 flex items-center gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-700">
             <AlertCircle size={18} />
             {refreshWarning}
+          </div>
+        )}
+
+        {reportData && (
+          <div className="mt-4 grid gap-2 sm:grid-cols-2">
+            <button type="button" onClick={() => onOpenReport?.(reportData.id)}
+              disabled={!onOpenReport} className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
+              View saved report <ArrowRight size={17} />
+            </button>
+            <button type="button" onClick={resetUpload}
+              className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+              Analyze another PDF <RotateCcw size={17} />
+            </button>
           </div>
         )}
 
