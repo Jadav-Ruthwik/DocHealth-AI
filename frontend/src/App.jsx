@@ -47,7 +47,15 @@ function Empty({ title, description, action }) {
 }
 
 function AuthScreen({ onAuthenticated }) {
-  const [mode, setMode] = useState("login");
+  const [mode, setMode] = useState(() => window.location.hash.startsWith("#reset-password=") ? "reset" : "login");
+  const [resetToken] = useState(() => {
+    const fragment = window.location.hash;
+    if (!fragment.startsWith("#reset-password=")) return "";
+    const token = fragment.slice("#reset-password=".length);
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    return token;
+  });
+  const [success, setSuccess] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -57,19 +65,40 @@ function AuthScreen({ onAuthenticated }) {
     event.preventDefault();
     setBusy(true);
     setError("");
+    setSuccess("");
     try {
-      const response = await api.post(
-        mode === "login" ? "/api/auth/login" : "/api/auth/register",
-        { email: email.trim(), password },
-      );
-      const { access_token, user } = response.data;
-      sessionStorage.setItem(SESSION_KEY, access_token);
-      onAuthenticated(user);
+      if (mode === "forgot") {
+        const response = await api.post("/api/auth/forgot-password", { email: email.trim() });
+        setSuccess(response.data.message);
+      } else if (mode === "reset") {
+        if (!resetToken) throw new Error("The reset link is missing or invalid.");
+        const response = await api.post("/api/auth/reset-password", {
+          token: resetToken,
+          new_password: password,
+        });
+        setSuccess(response.data.message);
+        setPassword("");
+      } else {
+        const response = await api.post(
+          mode === "login" ? "/api/auth/login" : "/api/auth/register",
+          { email: email.trim(), password },
+        );
+        const { access_token, user } = response.data;
+        sessionStorage.setItem(SESSION_KEY, access_token);
+        onAuthenticated(user);
+      }
     } catch (err) {
       setError(messageFromError(err));
     } finally {
       setBusy(false);
     }
+  };
+
+  const switchMode = (next) => {
+    setMode(next);
+    setPassword("");
+    setError("");
+    setSuccess("");
   };
 
   return (
@@ -95,12 +124,12 @@ function AuthScreen({ onAuthenticated }) {
           <div className="mb-7">
             <p className="text-sm font-semibold text-blue-600">Welcome</p>
             <h2 className="mt-2 text-3xl font-bold text-slate-900">
-              {mode === "login" ? "Sign in" : "Create an account"}
+              {mode === "forgot" ? "Forgot password?" : mode === "reset" ? "Set new password" : mode === "login" ? "Sign in" : "Create an account"}
             </h2>
-            <p className="mt-2 text-sm text-slate-500">Your data is available only after signing in.</p>
+            <p className="mt-2 text-sm text-slate-500">{mode === "forgot" ? "Enter your registered email for a secure recovery link." : mode === "reset" ? "Choose a new password with at least 10 characters." : "Your data is available only after signing in."}</p>
           </div>
           <form className="space-y-4" onSubmit={submit}>
-            <label className="block text-sm font-semibold text-slate-700">
+            {mode !== "reset" && <label className="block text-sm font-semibold text-slate-700">
               Email address
               <input
                 type="email" autoComplete="email" required value={email}
@@ -108,9 +137,9 @@ function AuthScreen({ onAuthenticated }) {
                 className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 outline-none focus:border-blue-500"
                 placeholder="you@example.com"
               />
-            </label>
-            <label className="block text-sm font-semibold text-slate-700">
-              Password
+            </label>}
+            {mode !== "forgot" && <label className="block text-sm font-semibold text-slate-700">
+              {mode === "reset" ? "New password" : "Password"}
               <input
                 type="password" required minLength={10} maxLength={128}
                 autoComplete={mode === "login" ? "current-password" : "new-password"}
@@ -118,20 +147,22 @@ function AuthScreen({ onAuthenticated }) {
                 className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 outline-none focus:border-blue-500"
                 placeholder="At least 10 characters"
               />
-            </label>
+            </label>}
+            {success && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{success}</div>}
             {error && <div role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</div>}
             <button disabled={busy} type="submit"
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 font-semibold text-white hover:bg-blue-700 disabled:opacity-60">
               {busy ? <Loader2 className="animate-spin" size={18} /> : <LogIn size={18} />}
-              {mode === "login" ? "Sign in" : "Create account"}
+              {mode === "forgot" ? "Send recovery link" : mode === "reset" ? "Update password" : mode === "login" ? "Sign in" : "Create account"}
             </button>
           </form>
-          <button
-            className="mt-5 text-sm font-medium text-blue-700 hover:underline"
-            onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(""); }}
-          >
-            {mode === "login" ? "New here? Create an account" : "Already registered? Sign in"}
-          </button>
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+            {mode !== "login" && <button type="button" className="text-sm font-semibold text-blue-700 hover:underline" onClick={() => switchMode("login")}>Back to sign in</button>}
+            {mode === "login" && <>
+              <button type="button" className="text-sm font-semibold text-blue-700 hover:underline" onClick={() => switchMode("register")}>Create an account</button>
+              <button type="button" className="text-sm font-semibold text-blue-700 hover:underline" onClick={() => switchMode("forgot")}>Forgot password?</button>
+            </>}
+          </div>
           <div className="mt-8">
             <Warning><strong>Demo only.</strong> Do not upload actual patient reports. This software is not approved for clinical use, and account security alone does not establish medical-data compliance.</Warning>
           </div>
