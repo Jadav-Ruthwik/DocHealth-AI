@@ -4,7 +4,7 @@ import {
   Clock3, Download, FileHeart, FileText, HeartPulse, LayoutDashboard,
   Loader2, LogIn, LogOut, Menu, MessageSquareText, RefreshCw, Search,
   Send, Settings, ShieldAlert, ShieldCheck, Sparkles, Trash2,
-  UserRound, X,
+  UserRound, X, Upload,
 } from "lucide-react";
 import {
   Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -154,10 +154,11 @@ function Stat({ icon: Icon, label, value, note }) {
   );
 }
 
-function ReportList({ reports, open, remove, deletingId, showAll = false }) {
+function ReportList({ reports, open, remove, deletingId, showAll = false, onUpload }) {
   const items = showAll ? reports : reports.slice(0, 5);
   if (!items.length) {
-    return <Empty title="No reports uploaded yet" description="Upload a synthetic medical PDF to see it here." />;
+    return <Empty title="No reports uploaded yet" description="Upload a synthetic medical PDF to see it here."
+      action={onUpload && <button type="button" onClick={onUpload} className="mt-5 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"><Upload size={17} /> Upload a PDF</button>} />;
   }
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -289,6 +290,7 @@ function App() {
   const deleteReport = async (id) => {
     if (!window.confirm("Permanently delete this extracted report? This cannot be undone.")) return;
     setDeletingId(id);
+    setError("");
     setNotice("");
     try {
       await api.delete(`/api/reports/${id}`);
@@ -304,6 +306,7 @@ function App() {
 
   const downloadReport = async (id) => {
     setNotice("");
+    setError("");
     try {
       const response = await api.get(`/api/reports/${id}/download`, { responseType: "blob" });
       const url = URL.createObjectURL(new Blob([response.data], { type: "application/pdf" }));
@@ -314,6 +317,7 @@ function App() {
       element.click();
       element.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setNotice("Analysis PDF downloaded.");
     } catch (err) {
       setError(messageFromError(err));
     }
@@ -430,14 +434,14 @@ function App() {
               </div>
               <section>
                 <h2 className="mb-4 text-xl font-bold text-slate-900">Analyze a Medical Report</h2>
-                <ReportUpload onReportUploaded={reportLoad} />
+                <ReportUpload onReportUploaded={reportLoad} onOpenReport={openReport} />
               </section>
               <section>
                 <div className="mb-4 flex items-center justify-between gap-3">
                   <h2 className="text-xl font-bold text-slate-900">Recent Medical Reports</h2>
                   <button onClick={() => go("Medical Reports")} className="text-sm font-semibold text-blue-700 hover:underline">View all</button>
                 </div>
-                <ReportList reports={reports} open={openReport} remove={deleteReport} deletingId={deletingId} />
+                <ReportList reports={reports} open={openReport} remove={deleteReport} deletingId={deletingId} onUpload={() => go("Dashboard")} />
               </section>
             </>
           )}
@@ -449,11 +453,12 @@ function App() {
                   <Search size={17} className="text-slate-400" />
                   <input className="w-full bg-transparent text-sm outline-none" placeholder="Search reports..." value={search} onChange={(e) => setSearch(e.target.value)} />
                 </label>
+                <button type="button" onClick={() => go("Dashboard")} className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700"><Upload size={16}/> Upload new</button>
                 <button disabled={loadingReports} onClick={reportLoad} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold hover:bg-slate-50">
                   <RefreshCw size={16} className={loadingReports ? "animate-spin" : ""} /> Refresh
                 </button>
               </div>
-              <ReportList showAll reports={filteredReports} open={openReport} remove={deleteReport} deletingId={deletingId} />
+              <ReportList showAll reports={filteredReports} open={openReport} remove={deleteReport} deletingId={deletingId} onUpload={() => go("Dashboard")} />
               <p className="text-xs text-slate-400">Stored reports are scoped to your account. The original PDFs are not stored.</p>
             </section>
           )}
@@ -466,7 +471,7 @@ function App() {
                   <span className="rounded-xl bg-purple-50 p-3 text-purple-600"><Sparkles size={23} /></span>
                   <div><h2 className="font-bold text-slate-900">Ask about a report</h2><p className="mt-1 text-sm text-slate-500">Summaries and printed reference-limit comparisons</p></div>
                 </div>
-                {!reports.length ? <Empty title="No reports to analyze" description="Upload a synthetic report first." /> : (
+                {!reports.length ? <Empty title="No reports to analyze" description="Upload a synthetic report first." action={<button type="button" onClick={() => go("Dashboard")} className="mt-5 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700">Upload a report</button>} /> : (
                   <form onSubmit={ask} className="space-y-4">
                     <label className="block text-sm font-semibold text-slate-700">Select a saved report
                       <select required value={assistantReport} onChange={(e) => { setAssistantReport(e.target.value); setAssistantAnswer(null); }}
@@ -515,7 +520,7 @@ function App() {
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
-                ) : <Empty title="No analytics yet" description="Upload a synthetic report to generate actual counts." />}
+                ) : <Empty title="No analytics yet" description="Upload a synthetic report to generate actual counts." action={<button type="button" onClick={() => go("Dashboard")} className="mt-5 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700">Upload a report</button>} />}
               </div>
               <Warning>Analytics reflect only the values successfully extracted. They are not health-risk scores or medical conclusions.</Warning>
             </section>
@@ -537,7 +542,7 @@ function App() {
                     </button>
                   ))}
                 </div>
-              ) : <Empty title="No history yet" description="Your uploaded report history will appear here." />}
+              ) : <Empty title="No history yet" description="Your uploaded report history will appear here." action={<button type="button" onClick={() => go("Dashboard")} className="mt-5 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700">Upload a report</button>} />}
             </section>
           )}
 
