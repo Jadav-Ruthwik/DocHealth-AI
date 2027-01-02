@@ -487,7 +487,15 @@ function App() {
                   <RefreshCw size={16} className={loadingReports ? "animate-spin" : ""} /> Refresh
                 </button>
               </div>
-              <ReportList showAll reports={filteredReports} open={openReport} remove={deleteReport} deletingId={deletingId} onUpload={() => go("Dashboard")} />
+              {search.trim() && filteredReports.length === 0 ? (
+                <Empty title="No matching reports" description="Try a different filename or clear the search."
+                  action={<button type="button" onClick={() => setSearch("")}
+                    className="mt-5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold hover:bg-slate-50">
+                    Clear search
+                  </button>} />
+              ) : (
+                <ReportList showAll reports={filteredReports} open={openReport} remove={deleteReport} deletingId={deletingId} onUpload={() => go("Dashboard")} />
+              )}
               <p className="text-xs text-slate-400">Stored reports are scoped to your account. The original PDFs are not stored.</p>
             </section>
           )}
