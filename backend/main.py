@@ -66,7 +66,7 @@ def login(payload: Credentials, request: Request, db: Session = Depends(get_db))
     if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(401, "Incorrect email or password.")
     return {"access_token": issue_token(user.id), "token_type": "bearer",
-            "user": {"id": user.id, "email": user.email}}
+            "user": profile_dict(user)}
 
 
 @app.post("/api/auth/forgot-password")
