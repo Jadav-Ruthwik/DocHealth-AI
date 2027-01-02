@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   CheckCircle,
   AlertTriangle,
@@ -20,20 +20,19 @@ export default function MedicalResults({ data }) {
     item.status === "Above reference range" ||
     item.status === "Below reference range";
 
-  const normal = results.filter((item) => !isAbnormal(item)).length;
-  const abnormal = results.length - normal;
+  const isWithinRange = (item) =>
+    item.status === "Within reference range" ||
+    item.status === "Within stated limit";
 
-  const filteredResults = useMemo(() => {
-    if (filter === "Normal") {
-      return results.filter((item) => !isAbnormal(item));
-    }
+  const normal = results.filter(isWithinRange).length;
+  const abnormal = results.filter(isAbnormal).length;
 
-    if (filter === "Outside Range") {
-      return results.filter(isAbnormal);
-    }
-
-    return results;
-  }, [filter, data]);
+  const filteredResults =
+    filter === "Normal"
+      ? results.filter(isWithinRange)
+      : filter === "Outside Range"
+        ? results.filter(isAbnormal)
+        : results;
 
   const filters = [
     { label: "All", count: results.length },
@@ -149,9 +148,13 @@ export default function MedicalResults({ data }) {
                 const abnormalResult = isAbnormal(item);
 
                 const reference =
-                  item.reference_min === null
-                    ? `Below ${item.reference_max}`
-                    : `${item.reference_min} – ${item.reference_max}`;
+                  item.reference_min != null && item.reference_max != null
+                    ? `${item.reference_min} – ${item.reference_max}`
+                    : item.reference_min != null
+                      ? `Above ${item.reference_min}`
+                      : item.reference_max != null
+                        ? `Below ${item.reference_max}`
+                        : "Not stated";
 
                 return (
                   <tr

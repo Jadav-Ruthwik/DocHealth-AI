@@ -32,9 +32,6 @@ def extract_text_with_ocr(pdf_content):
     Returns extracted text and whether OCR was used.
     """
 
-    if not TESSERACT_PATH:
-        raise RuntimeError("Tesseract executable not found.")
-
     start_time = time.time()
 
     extracted_pages = []
@@ -53,6 +50,8 @@ def extract_text_with_ocr(pdf_content):
 
                 # Run OCR only when the page has insufficient text
                 if len(page_text) < 30:
+                    if not TESSERACT_PATH:
+                        raise RuntimeError("Tesseract executable is required for scanned PDF pages.")
 
                     print(f"OCR started: page {page_number + 1}")
 
