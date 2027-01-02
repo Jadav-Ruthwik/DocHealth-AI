@@ -483,7 +483,17 @@ function App() {
                 </div>
               </div>
               <MedicalResults data={selectedReport} />
-              <Warning>Only extracted values are shown. Missing or inaccurate OCR results are possible. Cross-check every result with the source document.</Warning>
+              <details className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <summary className="cursor-pointer select-none font-semibold text-blue-700">
+                  View all text read from the PDF (including tests not identified)
+                </summary>
+                <p className="mt-3 text-sm text-slate-500">
+                  This is the raw text recovered from the PDF or OCR. It can include tests that
+                  automated table extraction missed. Always compare it with the original PDF.
+                </p>
+                <pre className="mt-4 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-slate-50 p-4 text-xs leading-6 text-slate-800">{selectedReport.extracted_text || "No readable text was stored for this report."}</pre>
+              </details>
+              <Warning>Structured results include supported and unfamiliar test names when the parser can confidently identify a row. OCR may still miss or misread results. Check the full extracted text and original PDF before relying on an analysis.</Warning>
             </section>
           )}
 
