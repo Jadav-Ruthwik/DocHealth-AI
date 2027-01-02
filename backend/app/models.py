@@ -17,6 +17,7 @@ class AppUser(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     reports = relationship("MedicalReport", back_populates="owner", cascade="all, delete-orphan")
     reset_requests = relationship("PasswordResetToken", cascade="all, delete-orphan")
+    profile = relationship("UserProfile", back_populates="user", uselist=False, cascade="all, delete-orphan")
 
 
 class MedicalReport(Base):
@@ -45,3 +46,14 @@ class PasswordResetToken(Base):
     expires_at = Column(DateTime, nullable=False)
     used_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class UserProfile(Base):
+    """Owner-scoped editable account profile; separate table avoids risky migrations."""
+    __tablename__ = "user_profiles"
+
+    user_id = Column(Integer, ForeignKey("app_users.id", ondelete="CASCADE"), primary_key=True)
+    display_name = Column(String(60), nullable=False, default="")
+    avatar_data = Column(Text, nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    user = relationship("AppUser", back_populates="profile")
