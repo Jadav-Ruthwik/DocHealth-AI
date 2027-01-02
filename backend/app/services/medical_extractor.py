@@ -149,6 +149,7 @@ def extract_medical_results(text: str):
 
         pattern = re.compile(
             rf"(?<![A-Za-z])(?:{aliases})(?![A-Za-z])"
+            rf"(?:\s*\([A-Za-z][A-Za-z0-9 ]*\))?"
             rf"\s+"
             rf"(?P<value>{NUMBER})"
             rf"\s*"
