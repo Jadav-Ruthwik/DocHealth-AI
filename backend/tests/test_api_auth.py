@@ -74,6 +74,50 @@ class TestProtectedReports(unittest.TestCase):
         self.assertEqual(deleted.status_code, 200)
         self.assertEqual(self.client.get(f"/api/reports/{rid}", headers=a_headers).status_code, 404)
 
+    def test_user_profile_name_and_avatar(self):
+        from io import BytesIO
+        from PIL import Image
+
+        created = self.client.post("/api/auth/register", json={
+            "email": "profile-test@example.test", "password": "profile-testing-123"
+        })
+        self.assertEqual(created.status_code, 201, created.text)
+        token = {"Authorization": "Bearer " + created.json()["access_token"]}
+        self.assertEqual(created.json()["user"]["display_name"], "")
+        self.assertIsNone(created.json()["user"]["avatar_url"])
+        self.assertEqual(self.client.get("/api/profile").status_code, 401)
+
+        changed = self.client.post("/api/profile/name", headers=token, json={
+            "display_name": "Alex Example",
+        })
+        self.assertEqual(changed.status_code, 200, changed.text)
+        self.assertEqual(changed.json()["display_name"], "Alex Example")
+        self.assertEqual(self.client.get("/api/auth/me", headers=token).json()["display_name"], "Alex Example")
+
+        image = Image.new("RGB", (64, 64), (45, 100, 190))
+        buffer = BytesIO()
+        image.save(buffer, format="PNG")
+        upload = self.client.post("/api/profile/avatar", headers=token,
+            files={"file": ("avatar.png", buffer.getvalue(), "image/png")})
+        self.assertEqual(upload.status_code, 200, upload.text)
+        self.assertTrue(upload.json()["avatar_url"].startswith("data:image/jpeg;base64,"))
+        self.assertTrue(self.client.get("/api/auth/me", headers=token).json()["avatar_url"])
+
+        bad = self.client.post("/api/profile/avatar", headers=token,
+            files={"file": ("bad.txt", b"not-an-image", "text/plain")})
+        self.assertEqual(bad.status_code, 400)
+
+        gone = self.client.delete("/api/profile/avatar", headers=token)
+        self.assertEqual(gone.status_code, 200)
+        self.assertIsNone(gone.json()["avatar_url"])
+        self.assertEqual(gone.json()["display_name"], "Alex Example")
+
+        login = self.client.post("/api/auth/login", json={
+            "email": "profile-test@example.test", "password": "profile-testing-123"
+        })
+        self.assertEqual(login.status_code, 200, login.text)
+        self.assertEqual(login.json()["user"]["display_name"], "Alex Example")
+
     def test_invalid_token_and_weak_password(self):
         r = self.client.get("/api/reports", headers={"Authorization": "Bearer corrupted.token"})
         self.assertEqual(r.status_code, 401)
