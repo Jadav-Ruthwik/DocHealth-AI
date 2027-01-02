@@ -12,6 +12,7 @@ import {
 
 import ReportUpload from "./components/ReportUpload";
 import MedicalResults from "./components/MedicalResults";
+import ProfileSettings, { ProfileAvatar } from "./components/ProfileSettings";
 import api, { SESSION_KEY, messageFromError } from "./services/api";
 
 const navigation = [
@@ -449,10 +450,12 @@ function App() {
         <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-slate-200 bg-white/95 px-5 backdrop-blur md:px-8">
           <button className="lg:hidden" aria-label="Open navigation" onClick={() => setMobileMenu(true)}><Menu size={22} /></button>
           <p className="text-sm font-medium text-slate-500">{page}</p>
-          <div className="ml-auto flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm">
-            <UserRound size={17} className="text-blue-600" />
-            <span className="max-w-40 truncate">{user.email}</span>
-          </div>
+          <button type="button" onClick={() => go("Settings")}
+            title="Edit your profile"
+            className="ml-auto flex items-center gap-2 rounded-xl border border-slate-200 px-2 py-1.5 text-left text-sm hover:bg-slate-50">
+            <ProfileAvatar user={user} />
+            <span className="hidden max-w-36 truncate font-semibold sm:block">{user.display_name || user.email}</span>
+          </button>
         </header>
 
         <div className="mx-auto max-w-[1400px] space-y-7 p-5 md:p-8">
@@ -616,6 +619,7 @@ function App() {
 
           {!selectedReport && page === "Settings" && (
             <section className="space-y-5">
+              <ProfileSettings user={user} onProfileChange={(updated) => setUser(updated)} />
               <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                 <h2 className="flex items-center gap-2 text-lg font-bold"><UserRound size={20} className="text-blue-600" /> Account</h2>
                 <p className="mt-4 text-sm text-slate-500">Signed in as</p>
