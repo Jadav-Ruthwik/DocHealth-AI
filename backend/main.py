@@ -171,25 +171,9 @@ async def upload_report(
 
     tests = extract_medical_results(extracted)
 
-    # Some medical PDFs put each table cell on a separate PyMuPDF text
-    # line. A second, flattened pass recovers the label/value/unit/range
-    # sequence in those files without logging or exposing patient text.
-    # Merge by test name, preserving the coordinate-aware result first.
-    try:
-        with pymupdf.open(stream=content, filetype="pdf") as source_pdf:
-            fallback_text = "\n".join(
-                " ".join(page.get_text("text").split())
-                for page in source_pdf
-            )
-        fallback_tests = extract_medical_results(fallback_text)
-        seen = {item["test_name"] for item in tests}
-        for item in fallback_tests:
-            if item["test_name"] not in seen:
-                tests.append(item)
-                seen.add(item["test_name"])
-    except Exception as error:
-        # Nonfatal: primary OCR extraction can still succeed independently.
-        print(f"Secondary PDF text pass unavailable: {type(error).__name__}")
+    # The OCR service already reconstructs rows by page coordinates. Do not
+    # flatten entire pages: concatenating unrelated headers and lab values
+    # generates misleading duplicate test names.
 
     print(f"Recognized {len(tests)} supported laboratory markers (no medical content logged)")
     validation = validate_medical_document(extracted, tests)
