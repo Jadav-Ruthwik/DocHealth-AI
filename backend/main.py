@@ -137,7 +137,7 @@ async def upload_report(
     # Merge by test name, preserving the coordinate-aware result first.
     try:
         with pymupdf.open(stream=content, filetype="pdf") as source_pdf:
-            fallback_text = "\\n".join(
+            fallback_text = "\n".join(
                 " ".join(page.get_text("text").split())
                 for page in source_pdf
             )
