@@ -11,14 +11,16 @@
 
 - Upload PDF reports (up to 10 MB).
 - Extract embedded text or process image-based PDF pages using Tesseract OCR.
-- Identify a limited set of lab test values, units and ranges with regular expressions.
+- Extract supported assays with curated patterns and unfamiliar numeric/qualitative tests using a generic lab-table parser (name, value, unit and any stated reference limits).
+- Show a neutral **No Reference** classification if the PDF supplies no trustworthy reference range; do not invent one.
+- Review all recovered OCR/PDF text in report details so users can spot tests the parser missed.
 - Compare recognized values against reference ranges from the uploaded document.
 - View, list, delete and download a generated analysis PDF for saved reports.
 - Estimated frontend processing indicator (not a real backend progress percentage).
 
 ## Known limitations
 
-- Regex-based extraction is format-specific. OCR or parser errors can skip tests or produce incorrect values. Verify every extraction against the original report.
+- The generic parser is **not guaranteed to recognize every laboratory test or report layout**. OCR errors, multi-line tables and unusual values can produce missed or incorrectly associated tests. Always compare extracted results and raw OCR text with the original report.
 - Email/password sign-in and per-user report ownership are implemented in this branch; however, formal security review, email verification, privacy policy, retention controls, and encryption-at-rest guarantees are not implemented.
 - The rule-based assistant, per-account analytics, report timeline, and basic settings are functional. No generative clinical assistant or notification service is implemented. Password recovery requires a configured transactional email sender.
 - The application saves extracted text and results, but not the original PDF file. Existing pre-upgrade demo records are intentionally not migrated into account-owned storage.
