@@ -19,8 +19,8 @@
 ## Known limitations
 
 - Regex-based extraction is format-specific. OCR or parser errors can skip tests or produce incorrect values. Verify every extraction against the original report.
-- Email/password sign-in and per-user report ownership are implemented in this branch; however, formal security review, email verification, account recovery, privacy policy, retention controls, and encryption-at-rest guarantees are not implemented.
-- The rule-based assistant, per-account analytics, report timeline, and basic settings are functional. No generative clinical assistant, account recovery, or notification service is implemented.
+- Email/password sign-in and per-user report ownership are implemented in this branch; however, formal security review, email verification, privacy policy, retention controls, and encryption-at-rest guarantees are not implemented.
+- The rule-based assistant, per-account analytics, report timeline, and basic settings are functional. No generative clinical assistant or notification service is implemented. Password recovery requires a configured transactional email sender.
 - The application saves extracted text and results, but not the original PDF file. Existing pre-upgrade demo records are intentionally not migrated into account-owned storage.
 - Configure a durable PostgreSQL `DATABASE_URL` for hosted environments. The default SQLite database can disappear on ephemeral filesystems.
 - Long OCR jobs may hit request timeout or server resource limits.
@@ -54,6 +54,23 @@ The hosted frontend uses `VITE_API_URL` pointing to the deployed FastAPI backend
 
 The new authenticated backend requires `DOCHEALTH_SECRET_KEY` as a long, random secret in the production service environment. This signs 12-hour bearer tokens. The frontend retains a token in per-tab session storage. Configure persistent `DATABASE_URL` (PostgreSQL) and `FRONTEND_ORIGINS` for the deployed frontend. **Never put secrets in `VITE_*` variables.**
 
+### Email-based password recovery
+
+The login screen includes a **Forgot password?** link. Recovery is secure and one-time-use, but email delivery is **disabled until you configure a sender**. It uses the Resend HTTPS API rather than SMTP.
+
+1. Create a Resend account at https://resend.com and verify a sending domain in the Resend dashboard. Resend test senders may be limited to your own verified email.
+2. In the **Render backend Environment** settings (not Vercel), set:
+   - `RESEND_API_KEY` — private email API key from Resend.
+   - `RESET_FROM_EMAIL` — a verified sender, for example `DocHealth AI <noreply@yourdomain.com>`.
+   - `APP_PUBLIC_URL` — `https://dochealthai.vercel.app`.
+3. Save and redeploy the Render backend. Never put the API key in GitHub, the frontend, or chat.
+4. Test the complete flow with an account whose inbox you control: **Forgot password? → email link → new password → sign in**.
+
+Recovery links expire in **20 minutes**, are stored as SHA-256 digests, and can be used only once. Requests use a generic response to avoid account enumeration. The backend responds with an explicit unavailable error if email is not configured; the frontend must not suggest that an email was delivered in that case.
+
+The email registration flow does not yet verify ownership before an account is created, and the application is not approved for handling real patient information.
+
+
 > Migration note: the authenticated version uses new `app_users` and `secure_medical_reports` tables. Legacy unauthenticated demo reports are not publicly exposed or automatically assigned to accounts. Back them up and manage their retention before a production rollout.
 
 ## API routes
@@ -64,6 +81,8 @@ The new authenticated backend requires `DOCHEALTH_SECRET_KEY` as a long, random 
 | POST | `/api/auth/register` | Create user and return access token |
 | POST | `/api/auth/login` | Sign in |
 | GET | `/api/auth/me` | Validate session |
+| POST | `/api/auth/forgot-password` | Request email reset link |
+| POST | `/api/auth/reset-password` | Set password with an expiring token |
 | GET | `/api/stats` | Account-scoped summary |
 | POST | `/api/reports/upload` | Analyze and save PDF |
 | GET | `/api/reports` | List saved reports |
