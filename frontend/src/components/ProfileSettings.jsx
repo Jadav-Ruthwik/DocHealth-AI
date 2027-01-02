@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Camera, Loader2, Save, Trash2, UserRound } from "lucide-react";
 import api, { messageFromError } from "../services/api";
 
@@ -24,7 +24,6 @@ export default function ProfileSettings({ user, onProfileChange }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  useEffect(() => { setName(user.display_name || ""); }, [user.display_name]);
   const clearStatus = () => { setError(""); setMessage(""); };
 
   const saveName = async (event) => {
