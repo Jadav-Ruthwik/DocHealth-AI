@@ -48,5 +48,34 @@ class TestTableLayout(unittest.TestCase):
         self.assertTrue(validate_medical_document(text, results)["valid"])
 
 
+    def test_pdf_table_unfamiliar_tests(self):
+        """Report rows do not need to be in the hardcoded assay list."""
+        document = pymupdf.open()
+        page = document.new_page(width=680, height=500)
+        page.insert_text((35, 40), "SYNTHETIC LABORATORY REPORT")
+        for x, text in ((35, "Test"), (300, "Result"), (380, "Unit"), (480, "Reference Range")):
+            page.insert_text((x, 80), text, fontsize=9)
+        rows = [
+            ("Vitamin B12", "450", "pg/mL", "200 - 900"),
+            ("Sodium", "141", "mmol/L", "135 - 145"),
+            ("Ferritin", "48", "ng/mL", ""),
+            ("C-Reactive Protein", "3.2", "mg/L", "Below 5"),
+        ]
+        for idx, values in enumerate(rows):
+            y = 110 + 35 * idx
+            for x, val in zip((35, 300, 380, 480), values):
+                if val:
+                    page.insert_text((x, y), val, fontsize=9)
+        data = document.tobytes()
+        document.close()
+        text, ocr = extract_text_with_ocr(data)
+        self.assertFalse(ocr)
+        results = extract_medical_results(text)
+        by_name = {result["test_name"]: result for result in results}
+        self.assertEqual(len(results), 4, results)
+        self.assertEqual(by_name["Sodium"]["reference_max"], 145)
+        self.assertEqual(by_name["Ferritin"]["status"], "Reference range not stated")
+
+
 if __name__ == "__main__":
     unittest.main()
