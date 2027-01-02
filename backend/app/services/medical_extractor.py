@@ -1,6 +1,8 @@
 
 import re
 
+from app.services.generic_lab_extractor import extract_any_lab_tests
+
 NUMBER = r"\d+(?:\.\d+)?"
 
 # Flexible numeric ranges, including OCR output without spaces
@@ -249,4 +251,8 @@ def extract_medical_results(text: str):
             except (ValueError, TypeError):
                 continue
 
+    # The curated patterns offer precision for supported assays. The generic
+    # pass also extracts *unfamiliar* names, units and reference intervals
+    # from structured laboratory rows rather than silently omitting them.
+    results.extend(extract_any_lab_tests(text, TEST_PATTERNS, results))
     return results
