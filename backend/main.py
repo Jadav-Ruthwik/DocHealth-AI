@@ -14,7 +14,8 @@ from app.assistant import answer_report_question
 from app.auth import current_user, hash_password, issue_token, limit_auth_attempts, verify_password
 from app.database import Base, engine, get_db
 from app.models import AppUser, MedicalReport
-from app.schemas import Credentials, ReportQuestion, PasswordResetRequest, PasswordResetConfirm
+from app.schemas import Credentials, ReportQuestion, PasswordResetRequest, PasswordResetConfirm, ProfileNameUpdate
+from app.profile import profile_dict, update_name, update_avatar, remove_avatar
 from app.password_reset import request_reset, consume_reset
 from app.services.medical_extractor import extract_medical_results
 from app.services.medical_validator import validate_medical_document
@@ -55,7 +56,7 @@ def register(payload: Credentials, request: Request, db: Session = Depends(get_d
         db.rollback()
         raise HTTPException(409, "An account with this email already exists.")
     return {"access_token": issue_token(user.id), "token_type": "bearer",
-            "user": {"id": user.id, "email": user.email}}
+            "user": profile_dict(user)}
 
 
 @app.post("/api/auth/login")
@@ -82,7 +83,33 @@ def reset_password(payload: PasswordResetConfirm, request: Request, db: Session 
 
 @app.get("/api/auth/me")
 def me(user: AppUser = Depends(current_user)):
-    return {"id": user.id, "email": user.email}
+    return profile_dict(user)
+
+
+@app.get("/api/profile")
+def get_profile(user: AppUser = Depends(current_user)):
+    return profile_dict(user)
+
+
+@app.post("/api/profile/name")
+def change_profile_name(payload: ProfileNameUpdate, user: AppUser = Depends(current_user),
+                        db: Session = Depends(get_db)):
+    return update_name(db, user, payload.display_name)
+
+
+@app.post("/api/profile/avatar")
+async def upload_profile_avatar(file: UploadFile = File(...), user: AppUser = Depends(current_user),
+                                db: Session = Depends(get_db)):
+    if file.content_type not in ("image/jpeg", "image/png", "image/webp"):
+        raise HTTPException(400, "Use a JPG, PNG or WebP image.")
+    content = await file.read(2 * 1024 * 1024 + 1)
+    await file.close()
+    return update_avatar(db, user, content)
+
+
+@app.delete("/api/profile/avatar")
+def delete_profile_avatar(user: AppUser = Depends(current_user), db: Session = Depends(get_db)):
+    return remove_avatar(db, user)
 
 
 def owned(db: Session, user: AppUser, report_id: int) -> MedicalReport:
