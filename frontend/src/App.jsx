@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity, ArrowLeft, BarChart3, ChevronRight,
-  Clock3, Download, FileHeart, FileText, HeartPulse, LayoutDashboard,
+  Clock3, Download, FileDown, FileHeart, FileText, HeartPulse, LayoutDashboard,
   Loader2, LogIn, LogOut, Menu, MessageSquareText, RefreshCw, Search,
   Send, Settings, ShieldAlert, ShieldCheck, Sparkles, Trash2,
   UserRound, X, Upload,
@@ -323,6 +323,32 @@ function App() {
     }
   };
 
+  const exportReportCsv = (report) => {
+    const columns = ["test_name", "value", "unit", "reference_min", "reference_max", "status"];
+    const escapeCsv = (value) => {
+      const normalized = String(value ?? "");
+      // Prefix spreadsheet formula indicators to avoid CSV formula injection.
+      const safe = /^[=+@\\-]/.test(normalized) ? "'" + normalized : normalized;
+      return '"' + safe.replaceAll('"', '""') + '"';
+    };
+    const rows = [
+      columns.join(","),
+      ...(report.medical_results || []).map((item) =>
+        columns.map((column) => escapeCsv(item[column])).join(",")
+      ),
+    ];
+    const csv = new Blob(["\\uFEFF" + rows.join("\\r\\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(csv);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `DocHealthAI_Report_${report.id}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setNotice("CSV export downloaded.");
+  };
+
   const ask = async (event) => {
     event.preventDefault();
     if (!assistantReport || !query.trim()) return;
@@ -417,7 +443,10 @@ function App() {
             <section className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <button onClick={() => setSelectedReport(null)} className="flex items-center gap-2 text-sm font-semibold text-blue-700 hover:underline"><ArrowLeft size={17} /> Back to reports</button>
-                <button onClick={() => downloadReport(selectedReport.id)} className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"><Download size={16} /> Download analysis PDF</button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button onClick={() => exportReportCsv(selectedReport)} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"><FileDown size={16} /> Export CSV</button>
+                  <button onClick={() => downloadReport(selectedReport.id)} className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"><Download size={16} /> Download analysis PDF</button>
+                </div>
               </div>
               <MedicalResults data={selectedReport} />
               <Warning>Only extracted values are shown. Missing or inaccurate OCR results are possible. Cross-check every result with the source document.</Warning>
