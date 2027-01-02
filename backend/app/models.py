@@ -16,6 +16,7 @@ class AppUser(Base):
     password_hash = Column(String(300), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     reports = relationship("MedicalReport", back_populates="owner", cascade="all, delete-orphan")
+    reset_requests = relationship("PasswordResetToken", cascade="all, delete-orphan")
 
 
 class MedicalReport(Base):
@@ -32,3 +33,15 @@ class MedicalReport(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     owner = relationship("AppUser", back_populates="reports")
+
+
+class PasswordResetToken(Base):
+    """One-time password recovery links; raw tokens never enter the database."""
+    __tablename__ = "password_reset_tokens"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("app_users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_digest = Column(String(64), nullable=False, unique=True, index=True)
+    expires_at = Column(DateTime, nullable=False)
+    used_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
