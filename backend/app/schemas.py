@@ -15,3 +15,17 @@ class Credentials(BaseModel):
 
 class ReportQuestion(BaseModel):
     question: str = Field(min_length=3, max_length=300)
+
+
+class PasswordResetRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=254)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, email: str) -> str:
+        return Credentials.validate_email(email)
+
+
+class PasswordResetConfirm(BaseModel):
+    token: str = Field(min_length=20, max_length=256)
+    new_password: str = Field(min_length=10, max_length=128)
